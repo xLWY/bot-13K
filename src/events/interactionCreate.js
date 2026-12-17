@@ -533,6 +533,11 @@ export default {
       try {
         InteractionHelper.patchInteractionResponses(interaction);
 
+        // Le dashboard /ticketconfig gère ses composants via son collector local.
+        if (typeof interaction.customId === 'string' && interaction.customId.startsWith('tk2_cfg_')) {
+          return;
+        }
+
         if (interaction.isChatInputCommand()) {
           const command = client.commands.get(interaction.commandName);
           const deferOptions = command?.deferEphemeral && interaction.guildId
