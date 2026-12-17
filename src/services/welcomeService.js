@@ -1,0 +1,566 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+import { logger } from '../utils/logger.js';
+import { getWelcomeConfig, updateWelcomeConfig } from '../utils/database.js';
+import { formatWelcomeMessageAsync } from '../utils/welcome.js';
+import { createError, ErrorTypes } from '../utils/errorHandler.js';
+
+
+const autoRoleUpdateLimits = new Map();
+const AUTOROLE_UPDATE_COOLDOWN = 5 * 60 * 1000; 
+
+class WelcomeService {
+    
+    
+    static VALID_MESSAGE_TOKENS = [
+        '{user}',
+        '{user.mention}',
+        '{user.tag}',
+        '{user.username}',
+        '{user.discriminator}',
+        '{user.id}',
+        '{username}',
+        '{server}',
+        '{server.name}',
+        '{guild.name}',
+        '{guild.id}',
+        '{guild.memberCount}',
+        '{memberCount}',
+        '{membercount}'
+    ];
+    
+    static MAX_MESSAGE_LENGTH = 2000;
+    static MAX_ROLES_PER_GUILD = 50;
+
+    static PRIVATE_IPV4_PATTERN = /^(10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[0-1])\.|192\.168\.)/;
+
+    static isPrivateOrLocalHost(hostname) {
+        const host = String(hostname || '').toLowerCase();
+        if (!host) return true;
+
+        if (host === 'localhost' || host === '::1') return true;
+        if (host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.home.arpa')) return true;
+        if (this.PRIVATE_IPV4_PATTERN.test(host)) return true;
+
+        return false;
+    }
+
+    
+
+
+
+
+    static async validateMessageTemplate(message) {
+        logger.debug(`[WELCOME_SERVICE] Validating message template`, { messageLength: message?.length });
+
+        if (!message || typeof message !== 'string') {
+            throw createError(
+                'Invalid message',
+                ErrorTypes.VALIDATION,
+                'Le message doit être une chaîne non vide.',
+                { provided: typeof message }
+            );
+        }
+
+        const trimmed = message.trim();
+        if (trimmed.length === 0) {
+            throw createError(
+                'Empty message',
+                ErrorTypes.VALIDATION,
+                'Le message de bienvenue ne peut pas être vide.',
+                { length: trimmed.length }
+            );
+        }
+
+        if (trimmed.length > this.MAX_MESSAGE_LENGTH) {
+            throw createError(
+                'Message too long',
+                ErrorTypes.VALIDATION,
+                `Le message de bienvenue ne peut pas dépasser **${this.MAX_MESSAGE_LENGTH}** caractères. Actuel : **${trimmed.length}**`,
+                { length: trimmed.length, max: this.MAX_MESSAGE_LENGTH }
+            );
+        }
+
+        return {
+            isValid: true,
+            length: trimmed.length,
+            hasPing: trimmed.includes('{user}') || trimmed.includes('{user.mention}')
+        };
+    }
+
+    
+
+
+
+
+    static async validateImageUrl(url) {
+        if (!url) return true; 
+
+        try {
+            const urlObject = new URL(url);
+            if (!['http:', 'https:'].includes(urlObject.protocol)) {
+                throw new Error('Invalid protocol');
+            }
+
+            if (urlObject.username || urlObject.password) {
+                throw new Error('Credentials in URL are not allowed');
+            }
+
+            if (this.isPrivateOrLocalHost(urlObject.hostname)) {
+                throw new Error('Private or local network hosts are not allowed');
+            }
+
+            const hasImageExtension = /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(urlObject.pathname);
+            if (!hasImageExtension) {
+                throw new Error('URL must point to an image file');
+            }
+
+            return true;
+        } catch (error) {
+            logger.warn(`[WELCOME_SERVICE] Invalid image URL provided: ${url}`);
+            throw createError(
+                'Invalid image URL',
+                ErrorTypes.VALIDATION,
+                'L’URL de l’image doit être un lien http(s) public et ne doit pas pointer vers un hôte local ou privé.',
+                { url }
+            );
+        }
+    }
+
+    
+
+
+
+
+    static parseMessageVariables(message) {
+        logger.debug(`[WELCOME_SERVICE] Parsing message variables`);
+
+        const tokens = [];
+        const usedTokens = new Set();
+
+        for (const token of this.VALID_MESSAGE_TOKENS) {
+            if (message.includes(token)) {
+                usedTokens.add(token);
+            }
+        }
+
+        return {
+            usedTokens: Array.from(usedTokens),
+            count: usedTokens.size,
+            hasMemberInfo: usedTokens.has('{guild.memberCount}') || usedTokens.has('{memberCount}'),
+            hasUserInfo: usedTokens.some(t => t.includes('{user') || t.includes('{username}'))
+        };
+    }
+
+    
+
+
+
+
+
+
+
+    static async setupWelcome(client, guildId, config, adminId) {
+        logger.info(`[WELCOME_SERVICE] Setting up welcome system`, {
+            guildId,
+            adminId,
+            channelId: config.channelId
+        });
+
+        
+        await this.validateMessageTemplate(config.message);
+        
+        
+        if (config.image) {
+            await this.validateImageUrl(config.image);
+        }
+
+        
+        const variables = this.parseMessageVariables(config.message);
+
+        
+        const channel = client.guilds.cache.get(guildId)?.channels.cache.get(config.channelId);
+        if (!channel || !channel.isTextBased?.()) {
+            throw createError(
+                'Invalid channel',
+                ErrorTypes.VALIDATION,
+                'Le salon indiqué n’existe pas ou n’est pas un salon textuel.',
+                { channelId: config.channelId, guildId }
+            );
+        }
+
+        
+        await updateWelcomeConfig(client, guildId, {
+            enabled: true,
+            channelId: config.channelId,
+            welcomeMessage: config.message,
+            welcomeImage: config.image || undefined,
+            welcomePing: config.ping ?? false,
+            setupBy: adminId,
+            setupAt: new Date().toISOString()
+        });
+
+        logger.info(`[WELCOME_SERVICE] Welcome system setup completed`, {
+            guildId,
+            adminId,
+            variables: variables.usedTokens,
+            timestamp: new Date().toISOString()
+        });
+
+        return {
+            success: true,
+            variables: variables.usedTokens,
+            variableCount: variables.count,
+            channelId: config.channelId,
+            messageLength: config.message.length
+        };
+    }
+
+
+    static async addAutoRole(client, guildId, roleId, adminId) {
+        logger.info(`[WELCOME_SERVICE] Adding auto-role`, { guildId, roleId, adminId });
+
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) {
+            throw createError(
+                'Guild not found',
+                ErrorTypes.VALIDATION,
+                'Le serveur n’existe pas.',
+                { guildId }
+            );
+        }
+
+        const role = guild.roles.cache.get(roleId);
+        if (!role) {
+            throw createError(
+                'Role not found',
+                ErrorTypes.VALIDATION,
+                'Le rôle indiqué n’existe pas.',
+                { roleId, guildId }
+            );
+        }
+
+        
+        const botHighestRole = guild.members.me?.roles.highest;
+        if (role.position >= botHighestRole?.position) {
+            logger.warn(`[WELCOME_SERVICE] Cannot add role higher than bot's highest role`, {
+                guildId,
+                roleId,
+                rolePosition: role.position,
+                botPosition: botHighestRole?.position
+            });
+            throw createError(
+                'Role too high',
+                ErrorTypes.VALIDATION,
+                "Je ne peux pas attribuer de rôles plus hauts que mon rôle le plus élevé.",
+                { roleId, rolePosition: role.position }
+            );
+        }
+
+        const config = await getWelcomeConfig(client, guildId);
+        const existingRoles = config.roleIds || [];
+
+        
+        if (existingRoles.includes(roleId)) {
+            logger.info(`[WELCOME_SERVICE] Role already in auto-assign list`, {
+                guildId,
+                roleId
+            });
+            throw createError(
+                'Duplicate role',
+                ErrorTypes.VALIDATION,
+                'Ce rôle est déjà configuré en attribution automatique.',
+                { roleId }
+            );
+        }
+
+        
+        if (existingRoles.length >= this.MAX_ROLES_PER_GUILD) {
+            logger.warn(`[WELCOME_SERVICE] Max auto-roles exceeded`, {
+                guildId,
+                count: existingRoles.length,
+                max: this.MAX_ROLES_PER_GUILD
+            });
+            throw createError(
+                'Too many roles',
+                ErrorTypes.VALIDATION,
+                `Tu peux configurer jusqu’à **${this.MAX_ROLES_PER_GUILD}** rôles en attribution automatique.`,
+                { current: existingRoles.length, max: this.MAX_ROLES_PER_GUILD }
+            );
+        }
+
+        
+        const updatedRoles = [...new Set([...existingRoles, roleId])];
+
+        await updateWelcomeConfig(client, guildId, {
+            roleIds: updatedRoles,
+            autoRoleUpdatedBy: adminId,
+            autoRoleUpdatedAt: new Date().toISOString()
+        });
+
+        logger.info(`[WELCOME_SERVICE] Auto-role added successfully`, {
+            guildId,
+            roleId,
+            roleName: role.name,
+            adminId,
+            totalRoles: updatedRoles.length,
+            timestamp: new Date().toISOString()
+        });
+
+        return {
+            success: true,
+            roleId,
+            roleName: role.name,
+            totalAutoRoles: updatedRoles.length
+        };
+    }
+
+    
+
+
+
+
+
+
+
+    static async removeAutoRole(client, guildId, roleId, adminId) {
+        logger.info(`[WELCOME_SERVICE] Removing auto-role`, { guildId, roleId, adminId });
+
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) {
+            throw createError(
+                'Guild not found',
+                ErrorTypes.VALIDATION,
+                'Le serveur n’existe pas.',
+                { guildId }
+            );
+        }
+
+        const config = await getWelcomeConfig(client, guildId);
+        const existingRoles = config.roleIds || [];
+
+        if (!existingRoles.includes(roleId)) {
+            logger.info(`[WELCOME_SERVICE] Role not in auto-assign list`, {
+                guildId,
+                roleId
+            });
+            throw createError(
+                'Role not found',
+                ErrorTypes.VALIDATION,
+                'Ce rôle n’est pas configuré en attribution automatique.',
+                { roleId }
+            );
+        }
+
+        const updatedRoles = existingRoles.filter(id => id !== roleId);
+        const role = guild.roles.cache.get(roleId);
+
+        await updateWelcomeConfig(client, guildId, {
+            roleIds: updatedRoles,
+            autoRoleUpdatedBy: adminId,
+            autoRoleUpdatedAt: new Date().toISOString()
+        });
+
+        logger.info(`[WELCOME_SERVICE] Auto-role removed successfully`, {
+            guildId,
+            roleId,
+            roleName: role?.name || 'Unknown',
+            adminId,
+            totalRoles: updatedRoles.length,
+            timestamp: new Date().toISOString()
+        });
+
+        return {
+            success: true,
+            roleId,
+            totalAutoRoles: updatedRoles.length
+        };
+    }
+
+    
+
+
+
+
+
+    static async getAutoRoles(client, guildId) {
+        logger.debug(`[WELCOME_SERVICE] Fetching auto-roles`, { guildId });
+
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) {
+            throw createError(
+                'Guild not found',
+                ErrorTypes.VALIDATION,
+                'Le serveur n’existe pas.',
+                { guildId }
+            );
+        }
+
+        const config = await getWelcomeConfig(client, guildId);
+        const autoRoles = Array.isArray(config.roleIds) ? config.roleIds : [];
+
+        const validRoles = [];
+        const invalidRoleIds = [];
+
+        const roles = await guild.roles.fetch();
+
+        for (const roleId of autoRoles) {
+            const role = roles.get(roleId);
+            if (role) {
+                validRoles.push({
+                    id: role.id,
+                    name: role.name,
+                    color: role.color,
+                    mentionable: role.mentionable
+                });
+            } else {
+                invalidRoleIds.push(roleId);
+            }
+        }
+
+        
+        if (invalidRoleIds.length > 0) {
+            logger.warn(`[WELCOME_SERVICE] Found invalid auto-roles, cleaning up`, {
+                guildId,
+                invalidCount: invalidRoleIds.length
+            });
+
+            const updatedRoles = validRoles.map(r => r.id);
+            await updateWelcomeConfig(client, guildId, {
+                roleIds: updatedRoles
+            });
+        }
+
+        return {
+            validRoles,
+            validCount: validRoles.length,
+            invalidCount: invalidRoleIds.length,
+            wasCleaned: invalidRoleIds.length > 0
+        };
+    }
+
+    
+
+
+
+
+
+
+    static async previewWelcomeMessage(messageTemplate, data) {
+        logger.debug(`[WELCOME_SERVICE] Generating message preview`);
+
+        try {
+            return await formatWelcomeMessageAsync(messageTemplate, data);
+        } catch (error) {
+            logger.error(`[WELCOME_SERVICE] Error formatting preview message`, error);
+            throw createError(
+                'Preview failed',
+                ErrorTypes.DATABASE,
+                'Impossible de générer l’aperçu du message. Vérifie le format de ton message.',
+                { error: error.message }
+            );
+        }
+    }
+
+    
+
+
+
+
+
+
+
+    static async bulkUpdateAutoRoles(client, guildId, roleIds, adminId) {
+        logger.info(`[WELCOME_SERVICE] Bulk updating auto-roles`, {
+            guildId,
+            roleCount: roleIds.length,
+            adminId
+        });
+
+        
+        const key = `${guildId}:autorole`;
+        const lastUpdate = autoRoleUpdateLimits.get(key);
+        const now = Date.now();
+
+        if (lastUpdate && (now - lastUpdate) < this.AUTOROLE_UPDATE_COOLDOWN) {
+            const remaining = this.AUTOROLE_UPDATE_COOLDOWN - (now - lastUpdate);
+            logger.warn(`[WELCOME_SERVICE] Auto-role update rate limited`, {
+                guildId,
+                timeRemaining: remaining
+            });
+            throw createError(
+                'Rate limited',
+                ErrorTypes.RATE_LIMIT,
+                `Les mises à jour groupées sont limitées à une toutes les **5 minutes**. Attends **${Math.ceil(remaining / 1000)}** secondes.`,
+                { remaining, guildId }
+            );
+        }
+
+        
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) {
+            throw createError(
+                'Guild not found',
+                ErrorTypes.VALIDATION,
+                'Le serveur n’existe pas.',
+                { guildId }
+            );
+        }
+
+        const botHighestRole = guild.members.me?.roles.highest;
+        const roles = await guild.roles.fetch();
+
+        const validRoles = [];
+        for (const roleId of roleIds) {
+            const role = roles.get(roleId);
+            if (role && role.position < botHighestRole?.position) {
+                validRoles.push(roleId);
+            }
+        }
+
+        
+        await updateWelcomeConfig(client, guildId, {
+            roleIds: validRoles,
+            autoRoleUpdatedBy: adminId,
+            autoRoleUpdatedAt: new Date().toISOString()
+        });
+
+        
+        autoRoleUpdateLimits.set(key, now);
+
+        logger.info(`[WELCOME_SERVICE] Bulk auto-role update completed`, {
+            guildId,
+            adminId,
+            requestedCount: roleIds.length,
+            validCount: validRoles.length,
+            skippedCount: roleIds.length - validRoles.length,
+            timestamp: new Date().toISOString()
+        });
+
+        return {
+            success: true,
+            validCount: validRoles.length,
+            skippedCount: roleIds.length - validRoles.length,
+            totalAutoRoles: validRoles.length
+        };
+    }
+}
+
+export default WelcomeService;

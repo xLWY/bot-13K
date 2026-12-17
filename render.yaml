@@ -1,0 +1,42 @@
+# Render Blueprint — xlwy bot (plan gratuit)
+# Important : ce fichier doit être à la racine du dépôt GitHub,
+# au même niveau que package.json et Dockerfile.
+#
+# Rendu : un Web Service Docker gratuit (0.1 CPU / 512 Mo) dont le bot se ping
+# lui-même toutes les 8 min pour ne pas être mis en veille par Render (15 min).
+
+services:
+  - type: web
+    name: xlwy-bot
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+
+    envVars:
+      # ── À remplir dans le dashboard Render lors de la création du Blueprint ──
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: CLIENT_ID
+        sync: false
+      - key: OWNER_IDS
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: GUILD_ID
+        sync: false # facultatif : laisser vide pour enregistrer les commandes globalement
+
+      # ── Valeurs par défaut ──────────────────────────────────────────────────
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: warn
+      - key: AUTO_MIGRATE
+        value: 'true'
+      - key: POSTGRES_MAX_CONNECTIONS
+        value: '5'
+      - key: KEEP_ALIVE
+        value: 'true'
+      - key: KEEP_ALIVE_INTERVAL_MS
+        value: '480000' # 8 min (Render met en veille après 15 min sans trafic)

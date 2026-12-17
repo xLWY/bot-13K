@@ -1,0 +1,116 @@
+import { EmbedBuilder } from 'discord.js';
+import { getTicketData, saveTicketData } from '../../utils/database.js';
+import { logger } from '../../utils/logger.js';
+import { getColor } from '../../config/bot.js';
+import { getGuildConfig } from '../../services/guildConfig.js';
+import { InteractionHelper } from '../../utils/interactionHelper.js';
+
+const STAR_LABELS = {
+    '1': '⭐ 1 — Mauvaise',
+    '2': '⭐⭐ 2 — Moyenne',
+    '3': '⭐⭐⭐ 3 — Correcte',
+    '4': '⭐⭐⭐⭐ 4 — Bonne',
+    '5': '⭐⭐⭐⭐⭐ 5 — Excellente',
+};
+
+export default {
+    name: 'ticket_feedback',
+
+    async execute(interaction, client, args) {
+        // args = [guildId, channelId] from the customId split on ':'
+        const [guildId, channelId] = args;
+
+        if (!guildId || !channelId) {
+            await InteractionHelper.sendErrorNotice(interaction, 'Ce lien de sondage semble invalide.');
+            return;
+        }
+
+        // Seul le créateur du ticket peut répondre
+        let ticketData;
+        try {
+            ticketData = await getTicketData(guildId, channelId);
+        } catch (err) {
+            logger.warn('ticketFeedback: failed to load ticket data', { guildId, channelId, error: err.message });
+        }
+
+        if (!ticketData) {
+            await InteractionHelper.sendErrorNotice(interaction, 'Impossible de trouver le ticket associé à ce sondage.');
+            return;
+        }
+
+        if (interaction.user.id !== ticketData.userId) {
+            await InteractionHelper.sendErrorNotice(interaction, 'Seul le créateur du ticket peut donner son avis pour ce ticket.');
+            return;
+        }
+
+        // Évite les réponses en double
+        if (ticketData.feedback?.rating) {
+            await interaction.update({
+                content: `✅ Déjà répondu — Tu as déjà noté ce ticket **${STAR_LABELS[String(ticketData.feedback.rating)]}**.\nMerci pour ton avis !`,
+                components: [],
+            });
+            return;
+        }
+
+        const rating = parseInt(interaction.values[0], 10);
+        const ratingLabel = STAR_LABELS[String(rating)] ?? `${rating} étoiles`;
+
+        // Persist the feedback
+        try {
+            ticketData.feedback = {
+                rating,
+                submittedAt: new Date().toISOString(),
+            };
+            if (!(await saveTicketData(guildId, channelId, ticketData))) {
+                throw new Error('Database write refused');
+            }
+        } catch (err) {
+            logger.error('ticketFeedback: failed to save feedback', { guildId, channelId, rating, error: err.message });
+            await InteractionHelper.sendErrorNotice(
+                interaction,
+                'Impossible d’enregistrer ton avis pour le moment. Réessaie dans un instant.'
+            );
+            return;
+        }
+
+        // Envoyer l'avis au salon de logs
+        try {
+            const guildConfig = await getGuildConfig(interaction.client, guildId);
+            if (guildConfig.ticketLogsChannelId) {
+                const logsChannel = await interaction.client.channels.fetch(guildConfig.ticketLogsChannelId).catch(() => null);
+                if (logsChannel && logsChannel.isSendable()) {
+                    const feedbackEmbed = new EmbedBuilder()
+                        .setTitle('📋 Avis reçu')
+                        .setDescription('L’utilisateur a donné son avis sur un ticket')
+                        .setColor(getColor('info'))
+                        .addFields(
+                            { name: 'ID du ticket', value: `\`${channelId}\``, inline: true },
+                            { name: 'Note', value: ratingLabel, inline: true },
+                            { name: 'Utilisateur', value: `<@${interaction.user.id}>`, inline: true },
+                            { name: 'Envoyé le', value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true }
+                        )
+                        .setThumbnail(interaction.user.displayAvatarURL())
+                        .setFooter({ text: `ID utilisateur : ${interaction.user.id}` })
+                        .setTimestamp();
+
+                    await logsChannel.send({ embeds: [feedbackEmbed] });
+                }
+            }
+        } catch (err) {
+            logger.warn('ticketFeedback: failed to send log', { guildId, channelId, error: err.message });
+        }
+
+        // Modifier le MP pour retirer le menu et afficher les remerciements
+        await interaction.update({
+            content: `✅ Merci pour ton avis ! — Tu as noté ton expérience **${ratingLabel}**.\n\nTon avis a bien été enregistré et nous aide à nous améliorer !`,
+            components: [],
+        });
+
+        logger.info('Ticket feedback submitted', {
+            guildId,
+            channelId,
+            userId: interaction.user.id,
+            rating,
+        });
+    },
+};

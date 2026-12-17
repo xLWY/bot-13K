@@ -1,0 +1,54 @@
+services:
+  bot:
+    build: .
+    container_name: xlwybot
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - LOG_LEVEL=${LOG_LEVEL:-warn}
+      - DISCORD_TOKEN=${DISCORD_TOKEN}
+      - CLIENT_ID=${CLIENT_ID}
+      - GUILD_ID=${GUILD_ID}
+      - OWNER_IDS=${OWNER_IDS}
+      - DATABASE_URL=postgres://${POSTGRES_USER:-xlwybot}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-xlwybot}
+      - AUTO_MIGRATE=${AUTO_MIGRATE:-true}
+      - SCHEMA_VERSION=${SCHEMA_VERSION:-1}
+      - PORT=3000
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - xlwy-network
+
+  db:
+    image: postgres:15-alpine
+    container_name: xlwybot-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-xlwybot}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-password}
+      - POSTGRES_DB=${POSTGRES_DB:-xlwybot}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - xlwy-network
+
+networks:
+  xlwy-network:
+    driver: bridge
+
+volumes:
+  postgres_data:

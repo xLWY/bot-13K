@@ -1,0 +1,255 @@
+import { Events, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import { getReactionRoleMessage, addReactionRole, removeReactionRole } from '../services/reactionRoleService.js';
+import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
+import { logger } from '../utils/logger.js';
+import { InteractionHelper } from '../utils/interactionHelper.js';
+import { isBotOwner } from '../utils/ownerIds.js';
+
+
+
+
+
+
+
+
+async function handleReactionAdd(client, reaction, user) {
+    try {
+        if (user.bot || !reaction.message.guild) return;
+
+        const { message } = reaction;
+        const { guild } = message;
+        const emoji = reaction.emoji.id || reaction.emoji.name;
+
+        const reactionRoleMessage = await getReactionRoleMessage(
+            client,
+            guild.id,
+            message.id
+        );
+
+        if (!reactionRoleMessage) return;
+
+        const roleId = reactionRoleMessage.roles[emoji];
+        if (!roleId) return;
+
+        const member = await guild.members.fetch(user.id);
+        const role = guild.roles.cache.get(roleId);
+
+        if (!role) {
+            await removeReactionRole(client, guild.id, message.id, emoji);
+            return;
+        }
+
+        await member.roles.add(role);
+
+        
+        try {
+            await logEvent({
+                client,
+                guildId: guild.id,
+                eventType: EVENT_TYPES.REACTION_ROLE_ADD,
+                data: {
+                    description: `Rôle de réaction attribué à <@${user.id}>`,
+                    userId: user.id,
+                    channelId: message.channel.id,
+                    fields: [
+                        {
+                            name: '👤 Membre',
+                            value: `<@${user.id}>`,
+                            inline: true
+                        },
+                        {
+                            name: '🏷️ Rôle',
+                            value: role.toString(),
+                            inline: true
+                        },
+                        {
+                            name: '😊 Réaction',
+                            value: reaction.emoji.toString(),
+                            inline: true
+                        }
+                    ]
+                }
+            });
+        } catch (error) {
+            logger.debug('Error logging reaction role add:', error);
+        }
+
+    } catch (error) {
+        logger.error('Error in handleReactionAdd:', error);
+    }
+}
+
+
+
+
+
+
+
+
+async function handleReactionRemove(client, reaction, user) {
+    try {
+        if (user.bot || !reaction.message.guild) return;
+
+        const { message } = reaction;
+        const { guild } = message;
+        const emoji = reaction.emoji.id || reaction.emoji.name;
+
+        const reactionRoleMessage = await getReactionRoleMessage(
+            client,
+            guild.id,
+            message.id
+        );
+
+        if (!reactionRoleMessage) return;
+
+        const roleId = reactionRoleMessage.roles[emoji];
+        if (!roleId) return;
+
+        const member = await guild.members.fetch(user.id);
+        const role = guild.roles.cache.get(roleId);
+
+        if (!role) {
+            await removeReactionRole(client, guild.id, message.id, emoji);
+            return;
+        }
+
+        await member.roles.remove(role);
+
+        
+        try {
+            await logEvent({
+                client,
+                guildId: guild.id,
+                eventType: EVENT_TYPES.REACTION_ROLE_REMOVE,
+                data: {
+                    description: `Rôle de réaction retiré à <@${user.id}>`,
+                    userId: user.id,
+                    channelId: message.channel.id,
+                    fields: [
+                        {
+                            name: '👤 Membre',
+                            value: `<@${user.id}>`,
+                            inline: true
+                        },
+                        {
+                            name: '🏷️ Rôle',
+                            value: role.toString(),
+                            inline: true
+                        },
+                        {
+                            name: '😊 Réaction',
+                            value: reaction.emoji.toString(),
+                            inline: true
+                        }
+                    ]
+                }
+            });
+        } catch (error) {
+            logger.debug('Error logging reaction role remove:', error);
+        }
+
+    } catch (error) {
+        logger.error('Error in handleReactionRemove:', error);
+    }
+}
+
+
+
+
+
+
+export async function handleReactionRoles(interaction) {
+    try {
+        if (!interaction.isCommand()) return false;
+
+        const { commandName, options, guild, member } = interaction;
+
+        if (commandName === 'reactionrole') {
+            const subcommand = options.getSubcommand();
+            
+            if (subcommand === 'create') {
+                if (!isBotOwner(member?.id) && !member.permissions.has(PermissionFlagsBits.ManageRoles)) {
+                    await InteractionHelper.sendErrorNotice(interaction, 'Tu as besoin de la permission `Gérer les rôles` pour utiliser cette commande.');
+                    return true;
+                }
+
+                const messageId = options.getString('message_id');
+                const emoji = options.getString('emoji');
+                const role = options.getRole('role');
+
+                if (!guild || !member) {
+                    await InteractionHelper.sendErrorNotice(interaction, 'Cette commande ne peut être utilisée que dans un serveur.');
+                    return true;
+                }
+
+                if (!messageId || !/^\d{17,20}$/.test(messageId)) {
+                    await InteractionHelper.sendErrorNotice(interaction, 'Identifiant de message invalide. Fournis un identifiant de message Discord valide.');
+                    return true;
+                }
+
+                if (!emoji || emoji.length > 100) {
+                    await InteractionHelper.sendErrorNotice(interaction, 'Émoji invalide. Fournis un émoji valide.');
+                    return true;
+                }
+
+                if (!role) {
+                    await InteractionHelper.sendErrorNotice(interaction, 'Sélection de rôle invalide.');
+                    return true;
+                }
+
+                let emojiId = emoji;
+                const emojiMatch = emoji.match(/<a?:\w+:(\d+)>/);
+                if (emojiMatch) {
+                    emojiId = emojiMatch[1];
+                }
+
+                await addReactionRole(
+                    interaction.client,
+                    guild.id,
+                    messageId,
+                    emojiId,
+                    role.id
+                );
+
+                try {
+                    const channel = interaction.channel;
+                    const message = await channel.messages.fetch(messageId);
+                    await message.react(emoji);
+                } catch (error) {
+                    logger.error('Error adding reaction to message:', error);
+                }
+
+                await interaction.reply({
+                    content: `✅ Rôle de réaction ajouté pour ${emoji} à <@&${role.id}>`,
+                    flags: MessageFlags.Ephemeral
+                });
+
+                return true;
+            }
+        }
+
+        return false;
+    } catch (error) {
+        logger.error('Error in handleReactionRoles:', error);
+        await InteractionHelper.sendErrorNotice(interaction, 'Une erreur est survenue lors du traitement de ta demande.');
+        return true;
+    }
+}
+
+
+
+
+
+export function setupReactionRoleListeners(client) {
+    client.on(Events.MessageReactionAdd, async (reaction, user) => {
+        await handleReactionAdd(client, reaction, user);
+    });
+
+    client.on(Events.MessageReactionRemove, async (reaction, user) => {
+        await handleReactionRemove(client, reaction, user);
+    });
+}
+
+
+
+
