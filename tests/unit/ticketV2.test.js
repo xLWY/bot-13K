@@ -9,6 +9,12 @@ import {
   buildEmbedFromConfig,
 } from '../../src/services/ticketConfigV2.js';
 import { buildTypeButtons, buildPanelPayload } from '../../src/services/ticketV2.js';
+import ticketconfig from '../../src/commands/Ticket/ticketconfig.js';
+
+test('/ticketconfig n’est pas soumis à la limite anti-abus (slash et préfixe)', () => {
+  assert.equal(ticketconfig.data.name, 'ticketconfig');
+  assert.equal(ticketconfig.abuseProtection?.enabled, false);
+});
 
 test('createDefaultV2Config fournit une configuration complète et un type par défaut', () => {
   const cfg = createDefaultV2Config();

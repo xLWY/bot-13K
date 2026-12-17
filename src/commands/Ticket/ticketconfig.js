@@ -11,6 +11,9 @@ export default {
 
   category: 'Ticket',
   deferEphemeral: true,
+  // Commande de configuration : pas de limite anti-abus (sinon le dashboard
+  // se bloque après 2 essais et l'avertissement part uniquement en MP).
+  abuseProtection: { enabled: false },
 
   async execute(interaction, config, client) {
     if (!interaction.inGuild()) {
