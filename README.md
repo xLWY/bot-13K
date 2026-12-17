@@ -25,7 +25,7 @@ A modular Discord.js v14 bot for moderation, tickets, giveaways, leveling, serve
 | Area | What it does |
 | --- | --- |
 | Moderation | ban, kick, timeout, warn, clear, role management, mass actions, lock/unlock, nuke, staff tools |
-| Tickets | ticket panel, claim, close, configurable types/staff roles, per-guild limits |
+| Tickets | fully configurable `/ticketconfig` dashboard: panel embed or text, custom embeds/buttons, categories, staff roles, messages, logs, transcripts, auto-close |
 | Giveaways | create, end, delete and reroll with multi-winner support |
 | Leveling | XP from messages, configurable levels, leveling dashboard |
 | Server statistics | member/online/bot/voice counter channels with throttled updates |
@@ -128,6 +128,8 @@ Recommended bot permissions: View Channels, Send Messages, Embed Links, Attach F
 Docker, Compose, Railway and migration/backup guidance live in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 **Free 24/7 setup (Render + Neon):** step-by-step French guide in [docs/DEPLOI_RENDER_NEON.md](docs/DEPLOI_RENDER_NEON.md). The included `render.yaml` deploys the bot as a free Docker web service with the built-in keep-alive ping.
+
+**Tickets v2:** complete French configuration guide in [docs/TICKETS_V2.md](docs/TICKETS_V2.md).
 
 ## Contributing
 

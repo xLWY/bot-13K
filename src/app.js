@@ -10,6 +10,7 @@ import { getServerCounters, updateCounter, getGuildCounterStats, resolveCounterC
 import { logger, startupLog, shutdownLog } from './utils/logger.js';
 import { checkBirthdays } from './services/birthdayService.js';
 import { checkGiveaways } from './services/giveawayService.js';
+import { autoCloseTicketV2 } from './services/ticketV2.js';
 import { loadCommands, registerCommands as registerSlashCommands } from './handlers/commandLoader.js';
 import { addBotOwnerIds, getApplicationOwnerIds, getBotOwnerIds } from './utils/ownerIds.js';
 import { buildBotInviteUrl } from './utils/inviteUrl.js';
@@ -342,6 +343,7 @@ GatewayIntentBits.GuildBans,
     cron.schedule('*/5 * * * *', () => this.updateAllCounters());
     cron.schedule('*/5 * * * *', () => this.refreshOnlineCounterData());
     cron.schedule('*/5 * * * *', () => this.cleanupTemporaryChannels());
+    cron.schedule('*/5 * * * *', () => autoCloseTicketV2(this));
   }
 
   async refreshOnlineCounterData() {
