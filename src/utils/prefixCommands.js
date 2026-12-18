@@ -7,6 +7,7 @@ import { enforceAbuseProtection, formatCooldownDuration } from './abuseProtectio
 import { isBotOwner } from './ownerIds.js';
 import { markMessageDeletionSilent, clearMessageDeletionSilent } from './messageCache.js';
 import { DM_ENABLED_COMMANDS as DM_SAFE_COMMANDS } from '../config/commandMeta.js';
+import { resolveCommandFuzzy } from './commandFuzzy.js';
 
 const OPTION_TYPE = {
     SUBCOMMAND: 1,
@@ -415,10 +416,29 @@ export async function handlePrefixCommand(message, client) {
     if (!withoutPrefix) return false;
 
     const tokens = tokenize(withoutPrefix);
-    const commandName = tokens.shift()?.toLowerCase();
+    let commandName = tokens.shift()?.toLowerCase();
     if (!commandName) return false;
 
-    const command = client.commands.get(commandName) ?? client.commandAliases?.get(commandName);
+    let command = client.commands.get(commandName) ?? client.commandAliases?.get(commandName);
+
+    // Fautes de frappe : `!configticket` -> `ticketconfig`. Respecte les
+    // alias enregistrés et n'exécute rien si plusieurs commandes sont proches.
+    if (!command) {
+      const names = [
+        ...client.commands.keys(),
+        ...(client.commandAliases?.keys() ?? []),
+      ];
+      const guess = resolveCommandFuzzy(commandName, names);
+      if (guess) {
+        const guessedCommand = client.commands.get(guess) ?? client.commandAliases?.get(guess);
+        if (guessedCommand) {
+          logger.info(`[PREFIX] correction: "${commandName}" -> "${guessedCommand.data.name}"`);
+          command = guessedCommand;
+          commandName = guessedCommand.data.name;
+        }
+      }
+    }
+
     const resolvedCommandName = command?.data?.name ?? commandName;
     logger.info(
         `[MSG] prefix="${configuredPrefix}" command="${commandName}" resolved="${resolvedCommandName}" ` +

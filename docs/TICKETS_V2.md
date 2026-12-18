@@ -7,6 +7,11 @@ nécessaire pour changer un réglage.
 > L'ancien système (`/ticket setup`, `/ticket dashboard`) reste présent mais n'est plus utilisé
 > par le v2. Tu peux l'ignorer : les anciens panneaux ne sont pas compatibles avec le nouveau.
 
+Version préfixée : `!ticketconfig` (selon le préfixe du serveur). Les fautes de frappe sont
+corrigées automatiquement : `!configticket`, `!tiketconfig`, `!TICKET_CONFIG` ouvrent aussi le
+dashboard. Aucune correction n'est appliquée si deux commandes sont trop proches ou si la saisie
+est trop courte.
+
 ## Démarrage en 3 étapes
 
 1. `/ticketconfig` → **Types & boutons** → **Ajouter un type** (ou garder le type `Support` par défaut).
