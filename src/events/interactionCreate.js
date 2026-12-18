@@ -533,10 +533,8 @@ export default {
       try {
         InteractionHelper.patchInteractionResponses(interaction);
 
-        // Les dashboards et confirmations locales gèrent leurs composants via
-        // leur propre collector (pas de handler global à appeler).
-        if (typeof interaction.customId === 'string' &&
-            (interaction.customId.startsWith('tk2_cfg_') || interaction.customId.startsWith('clr2_'))) {
+        // Le dashboard /ticketconfig gère ses composants via son collector local.
+        if (typeof interaction.customId === 'string' && interaction.customId.startsWith('tk2_cfg_')) {
           return;
         }
 

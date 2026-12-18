@@ -1,10 +1,4 @@
-import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  PermissionFlagsBits,
-  SlashCommandBuilder,
-} from 'discord.js';
+import { PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { createEmbed, errorEmbed, warningEmbed } from '../../utils/embeds.js';
 import { brandFooter, formatNumber, progressBar } from '../../ui/kit.js';
@@ -23,8 +17,6 @@ function payload(embed) {
     };
 }
 
-const CONFIRM_ID = 'clr2_confirm';
-const CANCEL_ID = 'clr2_cancel';
 const ALL_WORDS = new Set(['all', 'tout', 'tous', 'everything']);
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_BATCHES = 50; // 5 000 messages max par purge totale
@@ -72,47 +64,8 @@ async function purgeAll(client, channel) {
   return total;
 }
 
-async function confirmAll(client, interaction, channel) {
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId(CONFIRM_ID)
-      .setLabel('Confirmer la purge')
-      .setStyle(ButtonStyle.Danger)
-      .setEmoji('🗑️'),
-    new ButtonBuilder()
-      .setCustomId(CANCEL_ID)
-      .setLabel('Annuler')
-      .setStyle(ButtonStyle.Secondary)
-      .setEmoji('❌'),
-  );
-
-  const confirmation = await channel.send({
-    content:
-      `⚠️ **Purge totale de ${channel}** — tous les messages récents seront supprimés ` +
-      '(sauf les messages épinglés et ceux de plus de 14 jours, limite Discord).\n' +
-      'Clique sur **Confirmer** dans les 60 secondes.',
-    components: [row],
-    allowedMentions: NO_MENTIONS,
-  });
-
-  const choice = await confirmation.awaitMessageComponent({
-    filter: (i) =>
-      i.user.id === interaction.user.id &&
-      (i.customId === CONFIRM_ID || i.customId === CANCEL_ID),
-    time: 60_000,
-  }).catch(() => null);
-
-  if (!choice) {
-    await confirmation.edit({ content: '⏰ Purge annulée (délai dépassé).', components: [] }).catch(() => {});
-    return;
-  }
-  await choice.deferUpdate().catch(() => {});
-  if (choice.customId === CANCEL_ID) {
-    await confirmation.edit({ content: '✅ Purge annulée.', components: [] }).catch(() => {});
-    return;
-  }
-
-  await confirmation.edit({ content: '🧹 Purge en cours…', components: [] }).catch(() => {});
+/** Purge totale immédiate, sans message de confirmation. */
+async function purgeEverything(client, interaction, channel) {
   const deletedCount = await purgeAll(client, channel);
 
   await logEvent({
@@ -122,7 +75,7 @@ async function confirmAll(client, interaction, channel) {
       action: 'Messages Purged (all)',
       target: `${channel} (${deletedCount} messages)`,
       executor: `<@${interaction.user.id}> (${interaction.user.id})`,
-      reason: 'Purge totale confirmée',
+      reason: 'Purge totale',
       metadata: {
         channelId: channel.id,
         messageCount: deletedCount,
@@ -143,8 +96,7 @@ async function confirmAll(client, interaction, channel) {
     ],
     footer: brandFooter(CONTEXT),
   });
-  await confirmation.edit({ content: null, embeds: [embed], components: [] }).catch(() => {});
-  await deliver(interaction, embed);
+  return deliver(interaction, embed);
 }
 
 /**
@@ -214,7 +166,7 @@ export default {
         }
 
         if (parsed.all) {
-            if (isPrefix) return confirmAll(client, interaction, channel);
+            if (isPrefix) return purgeEverything(client, interaction, channel);
             return deliver(interaction, warningEmbed('La purge totale est disponible en préfixe : `!clear all`.'));
         }
 

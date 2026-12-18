@@ -69,7 +69,7 @@ Dashboards: `modules/setup.js`, `modules/config_setup.js`.
 | `/ban`, `/unban` | Ban / unban a member |
 | `/kick`, `/timeout`, `/untimeout` | Kick / mute / unmute |
 | `/warn`, `/warnings` | Warn a member and review warnings |
-| `/clear` | Bulk delete 1-100 messages. Prefix-only: `!clear all` purges the whole recent channel after a confirmation button (pinned and >14-day-old messages are kept). |
+| `/clear` | Bulk delete 1-100 messages. Prefix-only: `!clear all` purges the whole recent channel immediately (pinned and >14-day-old messages are kept). |
 | `/addrole`, `/removerole` | Manage member roles |
 | `/lock`, `/unlock` | Lock / unlock a channel |
 | `/nuke` | Recreate a channel |
