@@ -161,8 +161,9 @@ async function deliver(interaction, embed) {
             logger.debug(`[Clear] Channel notice failed: ${error.code || error.message}`);
         }
         if (sent) {
+            // Pas de suppression automatique : sans cela l'utilisateur ne voit
+            // jamais le résultat (surtout en cas d'erreur de permission).
             recordPrefixDiagnostic('clear_notice_visible', { channel: true });
-            setTimeout(() => sent.delete?.().catch(() => {}), 15_000).unref?.();
             return true;
         }
 
