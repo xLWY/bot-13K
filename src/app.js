@@ -14,6 +14,7 @@ import { autoCloseTicketV2 } from './services/ticketV2.js';
 import { loadCommands, registerCommands as registerSlashCommands } from './handlers/commandLoader.js';
 import { addBotOwnerIds, getApplicationOwnerIds, getBotOwnerIds } from './utils/ownerIds.js';
 import { buildBotInviteUrl } from './utils/inviteUrl.js';
+import { getPrefixDiagnostics } from './utils/commandDiagnostics.js';
 
 const presenceDiagWarned = new Map();
 const PRESENCE_DIAG_INTERVAL_MS = 30 * 60 * 1000;
@@ -226,7 +227,8 @@ GatewayIntentBits.GuildBans,
           connected: dbStatus.connectionType !== 'none',
           degraded: dbStatus.isDegraded,
           type: dbStatus.connectionType
-        }
+        },
+        lastPrefixEvents: getPrefixDiagnostics()
       };
       res.status(200).json(status);
     });

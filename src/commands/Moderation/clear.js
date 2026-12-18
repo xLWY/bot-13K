@@ -5,6 +5,7 @@ import { brandFooter, formatNumber, progressBar } from '../../ui/kit.js';
 import { logEvent } from '../../utils/moderation.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { recordPrefixDiagnostic } from '../../utils/commandDiagnostics.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
 const CONTEXT = 'Purge de messages';
@@ -99,6 +100,11 @@ async function purgeEverything(client, interaction, channel) {
     ));
   }
 
+  recordPrefixDiagnostic('clear_purge', {
+    result: result.error || 'ok',
+    deleted: result.deleted,
+  });
+
   if (result.error === 'missing_permission') {
     return deliver(interaction, errorEmbed(
       'Je n\'ai pas la permission **Gérer les messages** dans ce salon. ' +
@@ -146,11 +152,28 @@ async function purgeEverything(client, interaction, channel) {
 async function deliver(interaction, embed) {
     const message = payload(embed);
     if (interaction.isPrefixCommand?.()) {
-        const sent = await interaction.user.send(message).catch((error) => {
+        // Le MP n'est pas fiable et le message d'origine va être supprimé :
+        // on affiche le résultat dans le salon, puis on le nettoie.
+        let sent = null;
+        try {
+            sent = await interaction.channel?.send?.(message) ?? null;
+        } catch (error) {
+            logger.debug(`[Clear] Channel notice failed: ${error.code || error.message}`);
+        }
+        if (sent) {
+            recordPrefixDiagnostic('clear_notice_visible', { channel: true });
+            setTimeout(() => sent.delete?.().catch(() => {}), 15_000).unref?.();
+            return true;
+        }
+
+        const dm = await interaction.user.send(message).catch((error) => {
             logger.debug(`[Clear] DM notice failed: ${error.code || error.message}`);
             return null;
         });
-        if (sent) return true;
+        if (dm) {
+            recordPrefixDiagnostic('clear_notice_visible', { channel: false });
+            return true;
+        }
     }
     return InteractionHelper.safeEditReply(interaction, message);
 }

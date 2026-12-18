@@ -8,6 +8,7 @@ import { isBotOwner } from './ownerIds.js';
 import { markMessageDeletionSilent, clearMessageDeletionSilent } from './messageCache.js';
 import { DM_ENABLED_COMMANDS as DM_SAFE_COMMANDS } from '../config/commandMeta.js';
 import { resolveCommandFuzzy } from './commandFuzzy.js';
+import { recordPrefixDiagnostic } from './commandDiagnostics.js';
 
 const OPTION_TYPE = {
     SUBCOMMAND: 1,
@@ -479,6 +480,7 @@ export async function handlePrefixCommand(message, client) {
         );
         if (!abuseProtection.allowed) {
             const formattedCooldown = formatCooldownDuration(abuseProtection.remainingMs);
+            recordPrefixDiagnostic('abuse_blocked', { command: resolvedCommandName });
             await replyWithVisibleNotice(message, `cette commande est en temps de recharge, attends ${formattedCooldown} avant de réessayer`);
             return true;
         }
@@ -572,9 +574,15 @@ export async function handlePrefixCommand(message, client) {
             userId: message.author.id,
             command: commandName
         });
+        recordPrefixDiagnostic('execute_start', { command: resolvedCommandName });
 
         await command.execute(interaction, guildConfig, client);
+        recordPrefixDiagnostic('execute_done', { command: resolvedCommandName });
     } catch (error) {
+        recordPrefixDiagnostic('execute_error', {
+            command: resolvedCommandName,
+            error: String(error?.message || error).slice(0, 160),
+        });
         logger.error(`Error executing prefix command "${commandName}":`, error);
         try {
             const fallbackInteraction = createPrefixInteraction(message, client, commandName, makeOptionsAccessor({}, message, null, null));
