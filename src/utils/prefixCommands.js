@@ -349,6 +349,21 @@ function scheduleNoticeDeletion(sent) {
     }, 5000).unref?.();
 }
 
+/**
+ * Avertissement « bloqué avant exécution » : ces refus doivent être visibles
+ * dans le salon, sinon l'utilisateur a l'impression que le bot ne répond pas
+ * (les MP sont souvent fermés). Message court, auto-supprimé.
+ */
+async function replyWithVisibleNotice(message, text) {
+    const sent = await message.reply(`<@${message.author.id}> ${text}`, {
+        allowedMentions: { parse: [] }
+    }).catch((error) => {
+        logger.warn(`Visible prefix notice failed: ${error.code || error.message}`);
+        return null;
+    });
+    scheduleNoticeDeletion(sent);
+}
+
 async function replyWithNotice(message, text) {
     // En MP, le salon est déjà privé : pas besoin de créer un second MP.
     if (!message.guild) {
@@ -464,12 +479,12 @@ export async function handlePrefixCommand(message, client) {
         );
         if (!abuseProtection.allowed) {
             const formattedCooldown = formatCooldownDuration(abuseProtection.remainingMs);
-            await replyWithNotice(message, `cette commande est en temps de recharge, attends ${formattedCooldown} avant de réessayer`);
+            await replyWithVisibleNotice(message, `cette commande est en temps de recharge, attends ${formattedCooldown} avant de réessayer`);
             return true;
         }
 
         if (guildConfig?.disabledCommands?.[commandName] || guildConfig?.disabledCommands?.[resolvedCommandName]) {
-            await replyWithNotice(message, 'cette commande a été désactivée sur ce serveur');
+            await replyWithVisibleNotice(message, 'cette commande a été désactivée sur ce serveur');
             return true;
         }
 

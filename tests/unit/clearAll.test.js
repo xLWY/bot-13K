@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Collection, PermissionFlagsBits } from 'discord.js';
-import { parseClearAmount, purgeAll } from '../../src/commands/Moderation/clear.js';
+import { isRiskyCommand } from '../../src/utils/abuseProtection.js';
+import clearCommand, { parseClearAmount, purgeAll } from '../../src/commands/Moderation/clear.js';
 
 function fakeChannel({ manageMessages = true, messages = [], bulkDelete } = {}) {
   let bulkCalls = 0;
@@ -41,6 +42,10 @@ test('parseClearAmount refuse les valeurs invalides', () => {
   for (const value of ['0', '101', 'abc', '', null, 0, 101, 1.5]) {
     assert.deepEqual(parseClearAmount(value), { invalid: true }, String(value));
   }
+});
+
+test('clear est exempté du cooldown anti-abus', () => {
+  assert.equal(isRiskyCommand(clearCommand, 'clear'), false);
 });
 
 test('purgeAll signale une permission manquante avant tout appel bulkDelete', async () => {

@@ -167,6 +167,10 @@ export default {
         )
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
     category: 'moderation',
+    // Les purges sont déjà soumises à la confirmation utilisateur (slash) et
+    // aux permissions Discord : pas de cooldown anti-abus supplémentaire qui
+    // ferait échouer les tests successifs sans message visible.
+    abuseProtection: { enabled: false },
     // En préfixe, `!clear all` est accepté en plus d'un nombre.
     prefixOptions: [{
       name: 'amount',
