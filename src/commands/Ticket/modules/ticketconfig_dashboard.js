@@ -512,21 +512,26 @@ export default {
       try {
         const id = i.customId;
 
+        // Discord exige une réponse en moins de 3 s. Les boutons qui ouvrent
+        // une modale sont déjà accusés par showModal() : ne pas les defer.
+        const opensModal =
+          id.startsWith('tk2_cfg_modal:') ||
+          id === 'tk2_cfg_reset' ||
+          id === 'tk2_cfg_type_add';
+        if (!opensModal) await i.deferUpdate().catch(() => {});
+
         // Navigation
         if (id.startsWith('tk2_cfg_v:')) {
           view = id.split(':')[1];
           awaitingPanelChannel = false;
-          await i.deferUpdate().catch(() => {});
           return render();
         }
         if (id === 'tk2_cfg_home') {
           view = 'home';
           awaitingPanelChannel = false;
-          await i.deferUpdate().catch(() => {});
           return render();
         }
         if (id === 'tk2_cfg_close') {
-          await i.deferUpdate().catch(() => {});
           return interaction.deleteReply().catch(() => {});
         }
 
@@ -534,7 +539,6 @@ export default {
         if (id === 'tk2_cfg_send') {
           awaitingPanelChannel = true;
           view = 'home';
-          await i.deferUpdate().catch(() => {});
           return render();
         }
 
@@ -798,7 +802,6 @@ export default {
         if (id === 'tk2_cfg_sel_type') {
           selectedTypeId = i.values[0];
           view = 'type';
-          await i.deferUpdate().catch(() => {});
           return render();
         }
 
@@ -806,7 +809,6 @@ export default {
           const value = i.values[0];
           cfg.types = cfg.types.filter((t) => t.id !== value);
           selectedTypeId = cfg.types[0]?.id || null;
-          await i.deferUpdate().catch(() => {});
           return persist();
         }
 
@@ -829,7 +831,6 @@ export default {
           const channelId = i.values[0];
           const channel = await guild.channels.fetch(channelId).catch(() => null);
           if (!channel) return notice(i, 'Salon introuvable.');
-          await i.deferUpdate().catch(() => {});
           await channelTargets[id](channelId);
           return persist();
         }
@@ -841,7 +842,6 @@ export default {
             const type = cfg.types.find((t) => t.id === selectedTypeId);
             if (type) type.staffRoleIds = roleIds;
           }
-          await i.deferUpdate().catch(() => {});
           return persist();
         }
       } catch (error) {
