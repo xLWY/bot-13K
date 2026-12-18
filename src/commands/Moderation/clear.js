@@ -1,7 +1,7 @@
 import { PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
-import { createEmbed, errorEmbed, warningEmbed } from '../../utils/embeds.js';
-import { brandFooter, formatNumber, progressBar } from '../../ui/kit.js';
+import { errorEmbed, warningEmbed } from '../../utils/embeds.js';
+import { formatNumber } from '../../ui/kit.js';
 import { logEvent } from '../../utils/moderation.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
@@ -21,6 +21,39 @@ function payload(embed) {
 const ALL_WORDS = new Set(['all', 'tout', 'tous', 'everything']);
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_BATCHES = 50; // 5 000 messages max par purge totale
+const TOAST_MS = 3000;
+
+/**
+ * Confirmation légère : texte court avec emoji, pas d'embed, auto-supprimée.
+ * Utilisée pour tous les retours de réussite de `clear`.
+ */
+async function sendToast(interaction, text) {
+  const payload = { content: `✅ ${text}`, allowedMentions: { parse: [] } };
+  let sent = null;
+
+  if (interaction.isPrefixCommand?.()) {
+    try {
+      sent = await interaction.channel?.send?.(payload) ?? null;
+    } catch (error) {
+      logger.debug(`[Clear] Toast channel send failed: ${error.code || error.message}`);
+    }
+    if (!sent) {
+      sent = await interaction.user.send(payload).catch((error) => {
+        logger.debug(`[Clear] Toast DM failed: ${error.code || error.message}`);
+        return null;
+      });
+    }
+  } else {
+    const ok = await InteractionHelper.safeEditReply(interaction, payload);
+    if (ok) sent = await interaction.fetchReply().catch(() => null);
+  }
+
+  if (sent && typeof sent.delete === 'function') {
+    setTimeout(() => sent.delete().catch(() => {}), TOAST_MS).unref?.();
+  }
+  recordPrefixDiagnostic('clear_toast', { visible: Boolean(sent) });
+  return Boolean(sent);
+}
 
 /** Accepte un nombre (1-100) ou `all` / `tout`. */
 export function parseClearAmount(raw) {
@@ -136,10 +169,8 @@ async function purgeEverything(client, interaction, channel) {
     ));
   }
 
-  // Aucun message de réussite : la commande est silencieuse, seul le journal
-  // de modération garde une trace (les erreurs restent affichées).
   const deletedCount = result.deleted;
-  return logEvent({
+  await logEvent({
     client,
     guild: interaction.guild,
     event: {
@@ -155,6 +186,7 @@ async function purgeEverything(client, interaction, channel) {
       },
     },
   });
+  return sendToast(interaction, 'Clear réussi');
 }
 
 /**
@@ -278,25 +310,11 @@ export default {
                 },
             });
 
-            const total = Math.max(amount || 0, deletedCount);
-            const embed = createEmbed({
-                title: '🗑️ Messages supprimés',
-                description: `${formatNumber(deletedCount)} message(s) supprimé(s) dans <#${channel.id}>.`,
-                color: 'success',
-                fields: [
-                    { name: 'Demandés', value: `\`${formatNumber(amount)}\``, inline: true },
-                    { name: 'Supprimés', value: `\`${formatNumber(deletedCount)}\``, inline: true },
-                    { name: 'Progression', value: `\`${progressBar(deletedCount, total, 10)}\``, inline: false },
-                    { name: 'Modérateur', value: `<@${interaction.user.id}>`, inline: false },
-                ],
-                footer: brandFooter(CONTEXT),
-            });
-
-            return deliver(interaction, embed);
+            return sendToast(interaction, `${formatNumber(deletedCount)} messages supprimés`);
         } catch (error) {
             logger.error('Purge command error:', error);
             return deliver(interaction, errorEmbed(
-                'Impossible de supprimer les messages. Vérifie mes permissions et la limite de 14 jours pour une suppression en masse.',
+                'Impossible de supprimer les messages. Vérifie mes permissions dans ce salon.',
             ));
         }
     },

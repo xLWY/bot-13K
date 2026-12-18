@@ -69,7 +69,7 @@ Dashboards: `modules/setup.js`, `modules/config_setup.js`.
 | `/ban`, `/unban` | Ban / unban a member |
 | `/kick`, `/timeout`, `/untimeout` | Kick / mute / unmute |
 | `/warn`, `/warnings` | Warn a member and review warnings |
-| `/clear` | Bulk delete 1-100 messages. Prefix-only: `!clear all` purges every message immediately — including pinned ones and messages older than 14 days (deleted one by one, since Discord forbids bulk-deleting them). Silent on success; errors are shown. The bot needs **Manage Messages** in the channel. |
+| `/clear` | Bulk delete 1-100 messages. Prefix-only: `!clear all` purges every message immediately — including pinned ones and messages older than 14 days (deleted one by one, since Discord forbids bulk-deleting them). Success is a short plain-text toast (no embed) auto-deleted after 3 s; errors stay visible. The bot needs **Manage Messages** in the channel. |
 | `/addrole`, `/removerole` | Manage member roles |
 | `/lock`, `/unlock` | Lock / unlock a channel |
 | `/nuke` | Recreate a channel |
