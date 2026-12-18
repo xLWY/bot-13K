@@ -6,6 +6,11 @@ import clearCommand, { parseClearAmount, purgeAll } from '../../src/commands/Mod
 
 function fakeChannel({ manageMessages = true, messages = [], bulkDelete } = {}) {
   let bulkCalls = 0;
+  const deletedIndividually = [];
+  const prepared = messages.map((message) => ({
+    delete: async () => { deletedIndividually.push(message.id); },
+    ...message,
+  }));
   const channel = {
     id: '888888888888888888',
     guild: { id: '666666666666666666', members: { me: { id: '555555555555555555' } } },
@@ -13,13 +18,14 @@ function fakeChannel({ manageMessages = true, messages = [], bulkDelete } = {}) 
       has: (permission) =>
         permission === PermissionFlagsBits.ManageMessages ? manageMessages : true,
     }),
-    messages: { fetch: async () => new Collection(messages.map((m) => [m.id, m])) },
+    messages: { fetch: async () => new Collection(prepared.map((m) => [m.id, m])) },
     bulkDelete: async (collection) => {
       bulkCalls += 1;
       if (bulkDelete) return bulkDelete(collection, bulkCalls);
       return collection;
     },
     get bulkCalls() { return bulkCalls; },
+    get deletedIndividually() { return deletedIndividually; },
   };
   return channel;
 }
@@ -55,7 +61,7 @@ test('purgeAll signale une permission manquante avant tout appel bulkDelete', as
   assert.equal(channel.bulkCalls, 0);
 });
 
-test('purgeAll exclut le message de commande, les épinglés et les vieux messages', async () => {
+test('purgeAll supprime épinglés et messages de plus de 14 jours', async () => {
   const messages = [
     recent('cmd'),
     recent('normal'),
@@ -64,8 +70,20 @@ test('purgeAll exclut le message de commande, les épinglés et les vieux messag
   ];
   const channel = fakeChannel({ messages });
   const result = await purgeAll({ user: { id: '555555555555555555' } }, channel, 'cmd');
-  assert.deepEqual(result, { deleted: 1 });
+  assert.deepEqual(result, { deleted: 3 });
   assert.equal(channel.bulkCalls, 1);
+  assert.deepEqual(channel.deletedIndividually, ['vieux']);
+});
+
+test('purgeAll repasse en individuel si le bulk est refusé (50034)', async () => {
+  const error = Object.assign(new Error('Too old'), { code: 50034 });
+  const channel = fakeChannel({
+    messages: [recent('1'), recent('2')],
+    bulkDelete: () => { throw error; },
+  });
+  const result = await purgeAll({ user: { id: '555555555555555555' } }, channel);
+  assert.deepEqual(result, { deleted: 2 });
+  assert.deepEqual(channel.deletedIndividually, ['1', '2']);
 });
 
 test('purgeAll transforme un 50013 en erreur propre', async () => {

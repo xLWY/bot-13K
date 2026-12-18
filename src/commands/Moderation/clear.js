@@ -36,7 +36,11 @@ export function parseClearAmount(raw) {
   return { amount };
 }
 
-/** Purge complète par lots, en préservant les épinglés et les > 14 jours. */
+/**
+ * Purge complète : bulkDelete pour les messages récents, suppression
+ * individuelle pour ceux de plus de 14 jours (que l'API refuse en masse).
+ * Rien n'est épargné, y compris les messages épinglés.
+ */
 export async function purgeAll(client, channel, excludedId = null) {
   const me = channel?.guild
     ? (channel.guild.members?.me ?? await channel.guild.members.fetchMe?.().catch(() => null))
@@ -48,6 +52,21 @@ export async function purgeAll(client, channel, excludedId = null) {
       return { deleted: 0, error: 'missing_permission' };
     }
   }
+
+  const deleteOneByOne = async (messages) => {
+    let deleted = 0;
+    for (const message of messages.values()) {
+      try {
+        await message.delete();
+        deleted += 1;
+      } catch (error) {
+        if (error.code === 50013) return { deleted, error: 'missing_permission' };
+        if (error.code === 10008) continue; // déjà supprimé
+        throw error;
+      }
+    }
+    return { deleted };
+  };
 
   const cutoff = Date.now() - FOURTEEN_DAYS_MS;
   let before = null;
@@ -61,26 +80,31 @@ export async function purgeAll(client, channel, excludedId = null) {
     if (!fetched.size) break;
 
     before = fetched.last()?.id;
-    const deletable = fetched.filter(
-      (message) =>
-        !message.pinned &&
-        message.createdTimestamp >= cutoff &&
-        message.id !== excludedId,
-    );
-    if (deletable.size) {
+    const deletable = fetched.filter((message) => message.id !== excludedId);
+    const recent = deletable.filter((message) => message.createdTimestamp >= cutoff);
+    const old = deletable.filter((message) => message.createdTimestamp < cutoff);
+
+    if (recent.size) {
       try {
-        const deleted = await channel.bulkDelete(deletable, true);
+        const deleted = await channel.bulkDelete(recent, false);
         total += deleted.size;
       } catch (error) {
-        // 50013 = permission retirée entre-temps ; 50034 = message trop vieux.
         if (error.code === 50013) return { deleted: total, error: 'missing_permission' };
-        if (error.code === 50034) break;
-        throw error;
+        if (error.code !== 50034) throw error;
+        // Discord refuse le bulk sur ce lot : on passe en individuel.
+        const fallback = await deleteOneByOne(recent);
+        total += fallback.deleted;
+        if (fallback.error) return { deleted: total, error: fallback.error };
       }
     }
 
+    if (old.size) {
+      const fallback = await deleteOneByOne(old);
+      total += fallback.deleted;
+      if (fallback.error) return { deleted: total, error: fallback.error };
+    }
+
     if (fetched.size < 100) break;
-    if (!deletable.size && fetched.every((message) => message.createdTimestamp < cutoff)) break;
   }
 
   return { deleted: total };
@@ -96,7 +120,7 @@ async function purgeEverything(client, interaction, channel) {
   } catch (error) {
     logger.error('Purge all error:', error);
     return deliver(interaction, errorEmbed(
-      'Impossible de purger le salon. Vérifie mes permissions et la limite de 14 jours.',
+      'Impossible de purger le salon. Vérifie mes permissions dans ce salon.',
     ));
   }
 
@@ -112,9 +136,10 @@ async function purgeEverything(client, interaction, channel) {
     ));
   }
 
+  // Aucun message de réussite : la commande est silencieuse, seul le journal
+  // de modération garde une trace (les erreurs restent affichées).
   const deletedCount = result.deleted;
-
-  await logEvent({
+  return logEvent({
     client,
     guild: interaction.guild,
     event: {
@@ -130,19 +155,6 @@ async function purgeEverything(client, interaction, channel) {
       },
     },
   });
-
-  const embed = createEmbed({
-    title: '🗑️ Purge totale terminée',
-    description: `${formatNumber(deletedCount)} message(s) supprimé(s) dans <#${channel.id}>.`,
-    color: 'success',
-    fields: [
-      { name: 'Supprimés', value: `\`${formatNumber(deletedCount)}\``, inline: true },
-      { name: 'Modérateur', value: `<@${interaction.user.id}>`, inline: true },
-      { name: 'Conservés', value: 'Épinglés + messages de plus de 14 jours', inline: false },
-    ],
-    footer: brandFooter(CONTEXT),
-  });
-  return deliver(interaction, embed);
 }
 
 /**
