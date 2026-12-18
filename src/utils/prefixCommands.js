@@ -280,7 +280,10 @@ function createPrefixInteraction(message, client, commandName, optionsAccessor) 
             const payload = normalizeReplyPayload(options);
             const target = await resolveSendable(message);
             if (!target) throw new Error('Canal de reponse indisponible.');
-            replyMessage = await target.reply(payload);
+            // Le message d'origine est supprimé après exécution et peut aussi
+            // l'être par une purge : reply() échouerait alors (10008) et
+            // masquerait la vraie erreur. On poste dans le salon à la place.
+            replyMessage = await target.send(payload);
             replied = true;
             return replyMessage;
         },

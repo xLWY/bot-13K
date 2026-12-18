@@ -36,7 +36,18 @@ export function parseClearAmount(raw) {
 }
 
 /** Purge complète par lots, en préservant les épinglés et les > 14 jours. */
-async function purgeAll(client, channel) {
+export async function purgeAll(client, channel, excludedId = null) {
+  const me = channel?.guild
+    ? (channel.guild.members?.me ?? await channel.guild.members.fetchMe?.().catch(() => null))
+    : null;
+  if (me && typeof channel.permissionsFor === 'function') {
+    const permissions = channel.permissionsFor(me);
+    if (permissions && !permissions.has(PermissionFlagsBits.ManageMessages)) {
+      logger.warn('[Clear] Missing ManageMessages permission', { channelId: channel.id });
+      return { deleted: 0, error: 'missing_permission' };
+    }
+  }
+
   const cutoff = Date.now() - FOURTEEN_DAYS_MS;
   let before = null;
   let total = 0;
@@ -50,23 +61,52 @@ async function purgeAll(client, channel) {
 
     before = fetched.last()?.id;
     const deletable = fetched.filter(
-      (message) => !message.pinned && message.createdTimestamp >= cutoff,
+      (message) =>
+        !message.pinned &&
+        message.createdTimestamp >= cutoff &&
+        message.id !== excludedId,
     );
     if (deletable.size) {
-      const deleted = await channel.bulkDelete(deletable, true);
-      total += deleted.size;
+      try {
+        const deleted = await channel.bulkDelete(deletable, true);
+        total += deleted.size;
+      } catch (error) {
+        // 50013 = permission retirée entre-temps ; 50034 = message trop vieux.
+        if (error.code === 50013) return { deleted: total, error: 'missing_permission' };
+        if (error.code === 50034) break;
+        throw error;
+      }
     }
 
     if (fetched.size < 100) break;
     if (!deletable.size && fetched.every((message) => message.createdTimestamp < cutoff)) break;
   }
 
-  return total;
+  return { deleted: total };
 }
 
 /** Purge totale immédiate, sans message de confirmation. */
 async function purgeEverything(client, interaction, channel) {
-  const deletedCount = await purgeAll(client, channel);
+  let result;
+  try {
+    // On exclut le message de commande : sinon une purge pourrait l'emporter
+    // avant que la réponse ne soit envoyée.
+    result = await purgeAll(client, channel, interaction.message?.id);
+  } catch (error) {
+    logger.error('Purge all error:', error);
+    return deliver(interaction, errorEmbed(
+      'Impossible de purger le salon. Vérifie mes permissions et la limite de 14 jours.',
+    ));
+  }
+
+  if (result.error === 'missing_permission') {
+    return deliver(interaction, errorEmbed(
+      'Je n\'ai pas la permission **Gérer les messages** dans ce salon. ' +
+      'Ajoute-la au rôle du bot dans les permissions du salon, puis réessaie.',
+    ));
+  }
+
+  const deletedCount = result.deleted;
 
   await logEvent({
     client,
