@@ -18,6 +18,10 @@ test('buildBotInviteUrl uses the recommended permission set by default', () => {
     assert.equal(new URL(url).searchParams.get('permissions'), String(RECOMMENDED_INVITE_PERMISSIONS));
 });
 
+test('the recommended invite includes ManageMessages (8192) needed by clear', () => {
+    assert.equal((RECOMMENDED_INVITE_PERMISSIONS & 8192n), 8192n);
+});
+
 test('buildBotInviteUrl returns null without a client id', () => {
     assert.equal(buildBotInviteUrl(null), null);
     assert.equal(buildBotInviteUrl(''), null);

@@ -7,8 +7,9 @@
  */
 
 // Recommandé : voir + envoyer + intégrer + historique + réactions + emojis
-// externes + gérer rôles/salons + kick/ban.
-export const RECOMMENDED_INVITE_PERMISSIONS = 268782678n;
+// externes + gérer rôles/salons + kick/ban + GÉRER LES MESSAGES (8192),
+// nécessaire à /clear et !clear all.
+export const RECOMMENDED_INVITE_PERMISSIONS = 268790870n;
 
 export function buildBotInviteUrl(clientId, permissions = RECOMMENDED_INVITE_PERMISSIONS) {
     if (!clientId) return null;

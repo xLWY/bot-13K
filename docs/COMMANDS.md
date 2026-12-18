@@ -27,7 +27,7 @@ refused. Check, in order:
 
 1. You and the bot share at least one server (open the bot profile → *Mutual
    servers*). If not, run `/invite` or use
-   `https://discord.com/oauth2/authorize?client_id=<CLIENT_ID>&scope=bot%20applications.commands&permissions=268782678`.
+   `https://discord.com/oauth2/authorize?client_id=<CLIENT_ID>&scope=bot%20applications.commands&permissions=268790870`.
 2. **Public Bot** is enabled in the Developer Portal → *Bot* tab.
 3. The bot is not in your blocked-users list.
 4. *Allow direct messages from server members* is enabled in your privacy settings.
