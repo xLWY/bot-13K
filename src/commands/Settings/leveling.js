@@ -12,11 +12,12 @@ import {
     MAX_LEVEL
 } from '../../services/leveling.js';
 import { logEvent, EVENT_TYPES } from '../../services/loggingService.js';
-import { createEmbed, errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { createEmbed, errorEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { brandFooter, formatNumber, guildIconUrl, progressBar } from '../../ui/kit.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
 const FOOTER_CONTEXT = 'Configuration des niveaux';
@@ -31,15 +32,8 @@ function errorReply(interaction, message) {
     });
 }
 
-function successReply(interaction, title, description, fields = []) {
-    const embed = successEmbed(description, `✅ ${title}`);
-    if (fields.length) embed.addFields(fields.slice(0, 6));
-    embed.setFooter(brandFooter(FOOTER_CONTEXT));
-    return InteractionHelper.safeEditReply(interaction, {
-        embeds: [embed],
-        allowedMentions: NO_MENTIONS,
-        flags: MessageFlags.Ephemeral,
-    });
+function successReply(interaction, title, description) {
+    return sendSuccessToast(interaction, `${title} - ${description}`, '?');
 }
 
 export default {

@@ -12,6 +12,7 @@ import { logger } from '../../../utils/logger.js';
 
 
 import { InteractionHelper } from '../../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../../utils/successToast.js';
 import { isBotOwner } from '../../../utils/ownerIds.js';
 export async function handleCreate(interaction, client) {
     const guild = interaction.guild;
@@ -98,23 +99,7 @@ export async function handleCreate(interaction, client) {
             return;
         }
 
-        const embed = createEmbed({
-            title: 'Compteur créé',
-            description: 'Le compteur sera actualisé automatiquement toutes les 6 minutes. Utilise `/serverstats list` pour le retrouver.',
-            color: getColor('success'),
-            fields: [
-                { name: 'Type', value: `${getCounterEmoji(type)} ${getCounterTypeLabel(type)}`, inline: true },
-                { name: 'Salon', value: `${targetChannel}`, inline: true },
-                { name: 'Catégorie', value: `${category}`, inline: true },
-                { name: 'Nom du salon', value: `\`${targetChannel.name}\``, inline: false },
-            ],
-            footer: brandFooter('Compteurs'),
-        });
-
-        await InteractionHelper.safeEditReply(interaction, {
-            embeds: [embed],
-            allowedMentions: { parse: [] },
-        }).catch(logger.error);
+        await sendSuccessToast(interaction, `Compteur cr?? : ${finalName}`, '?');
 
     } catch (error) {
         logger.error("Error creating counter:", error);

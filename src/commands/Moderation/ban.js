@@ -1,9 +1,10 @@
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
-import { errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { errorEmbed } from '../../utils/embeds.js';
 import { brandFooter } from '../../ui/kit.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { ModerationService } from '../../services/moderationService.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
 const CONTEXT = 'Bannissement';
@@ -61,15 +62,8 @@ export default {
                 reason,
             });
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`<@${user.id}> a été banni du serveur.`, '✅ Membre banni')
-                    .addFields(
-                        { name: 'Membre', value: `<@${user.id}> • \`${user.id}\``, inline: false },
-                        { name: 'Motif', value: short(reason), inline: false },
-                        { name: 'Dossier', value: `\`#${result.caseId}\``, inline: true },
-                    ),
-            ));
-        } catch (error) {
+            return sendSuccessToast(interaction, `Membre banni : <@${user.id}> (dossier #${result.caseId})`, '??');
+                } catch (error) {
             logger.error('Ban command error:', error);
             return InteractionHelper.safeEditReply(interaction, payload(
                 errorEmbed(error?.userMessage || 'Impossible de bannir ce membre. Réessaie dans un instant.'),

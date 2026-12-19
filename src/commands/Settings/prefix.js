@@ -3,8 +3,9 @@ import { getGuildConfig, setConfigValue } from '../../services/guildConfig.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
-import { createEmbed, errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { createEmbed, errorEmbed } from '../../utils/embeds.js';
 import { brandFooter } from '../../ui/kit.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const MAX_PREFIX_LENGTH = 5;
 const NO_MENTIONS = { parse: [], repliedUser: false };
@@ -87,14 +88,7 @@ export default {
 
             logger.info(`[Prefix] Set prefix to "${trimmedPrefix}" in ${guild.name} (${guild.id}) by ${interaction.user.tag}`);
 
-            const embed = successEmbed('Le nouveau préfixe est actif pour les commandes préfixées.', '✅ Préfixe mis à jour');
-            embed.addFields({ name: 'Nouveau préfixe', value: `\`${trimmedPrefix}\``, inline: true });
-            embed.setFooter(brandFooter(FOOTER_CONTEXT));
-            await InteractionHelper.safeEditReply(interaction, {
-                embeds: [embed],
-                allowedMentions: NO_MENTIONS,
-                flags: MessageFlags.Ephemeral,
-            });
+            await sendSuccessToast(interaction, `Pr?fixe mis ? jour : \`${trimmedPrefix}\``, '?');
         } catch (error) {
             logger.error(`[Prefix] Failed to update prefix for guild ${guild.id}:`, error);
             await errorReply(interaction, 'Une erreur est survenue lors de la mise à jour du préfixe. Réessaie dans un instant.');

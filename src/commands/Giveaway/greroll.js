@@ -10,8 +10,9 @@ import {
 } from '../../services/giveawayService.js';
 import { logEvent, EVENT_TYPES } from '../../services/loggingService.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-import { errorEmbed, successEmbed, warningEmbed } from '../../utils/embeds.js';
-import { brandFooter, formatNumber, guildIconUrl } from '../../ui/kit.js';
+import { errorEmbed } from '../../utils/embeds.js';
+import { brandFooter } from '../../ui/kit.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const FOOTER_CONTEXT = 'Relance de concours';
 const NO_MENTIONS = { parse: [], repliedUser: false };
@@ -37,30 +38,6 @@ async function replyError(interaction, error) {
         interaction,
         privatePayload(interaction, errorPayload(getUserMessage(error))),
     );
-}
-
-function cleanText(value) {
-    return String(value ?? 'Concours mystère').replace(/[`@]/g, '').slice(0, 80);
-}
-
-function buildRerollPayload({ interaction, giveaway, messageId, newWinners, participantsCount, description, warning = false }) {
-    const embed = warning
-        ? warningEmbed(description, '⚠️ Relance enregistrée')
-        : successEmbed(description, '✅ Tirage relancé');
-
-    embed.setThumbnail(guildIconUrl(interaction.guild, 96));
-    embed.setFields([
-        {
-            name: '🏆 Nouveaux gagnants',
-            value: newWinners.map((id) => `<@${id}>`).join(', '),
-            inline: false,
-        },
-        { name: '👥 Participants', value: formatNumber(participantsCount), inline: true },
-        { name: '🆔 Message', value: `\`${messageId}\``, inline: true },
-    ]);
-    embed.setFooter(brandFooter(FOOTER_CONTEXT));
-
-    return { embeds: [embed], components: [] };
 }
 
 export default {
@@ -185,18 +162,7 @@ export default {
                 logger.warn(`Could not find channel for giveaway ${messageId}, but saved new winners to database`);
 
 
-                return InteractionHelper.safeReply(
-                    interaction,
-                    privatePayload(interaction, buildRerollPayload({
-                        interaction,
-                        giveaway,
-                        messageId,
-                        newWinners,
-                        participantsCount: participants.length,
-                        description: `Les nouveaux gagnants de **${cleanText(giveaway.prize)}** ont été enregistrés. Le salon est introuvable pour publier l’annonce.`,
-                        warning: true,
-                    })),
-                );
+                return sendSuccessToast(interaction, `Tirage relancé pour ${messageId} (salon introuvable)`, '🎉');
             }
 
 
@@ -268,17 +234,7 @@ export default {
                     logger.debug('Error logging giveaway reroll:', logError);
                 }
 
-                return InteractionHelper.safeReply(
-                    interaction,
-                    privatePayload(interaction, buildRerollPayload({
-                        interaction,
-                        giveaway,
-                        messageId,
-                        newWinners,
-                        participantsCount: participants.length,
-                        description: `Un nouveau tirage a eu lieu pour **${cleanText(giveaway.prize)}**. L’annonce a été publiée dans ${channel}, mais le message d’origine est introuvable.`,
-                    })),
-                );
+                return sendSuccessToast(interaction, `Tirage relancé pour ${messageId} (annonce publiée, message d’origine introuvable)`, '🎉');
             }
 
 
@@ -350,17 +306,7 @@ export default {
                 logger.debug('Error logging giveaway reroll event:', logError);
             }
 
-            return InteractionHelper.safeReply(
-                interaction,
-                privatePayload(interaction, buildRerollPayload({
-                    interaction,
-                    giveaway,
-                    messageId,
-                    newWinners,
-                    participantsCount: participants.length,
-                    description: `Un nouveau tirage a eu lieu pour **${cleanText(giveaway.prize)}** dans ${channel}.`,
-                })),
-            );
+            return sendSuccessToast(interaction, `Tirage relancé pour ${messageId}`, '🎉');
 
         } catch (error) {
             await replyError(interaction, error);

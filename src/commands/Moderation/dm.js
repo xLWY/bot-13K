@@ -2,12 +2,13 @@ import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
 import { logEvent } from '../../utils/moderation.js';
 import { logger } from '../../utils/logger.js';
 import { sanitizeMarkdown } from '../../utils/sanitization.js';
-import { errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { errorEmbed } from '../../utils/embeds.js';
 import { brandFooter, formatNumber } from '../../ui/kit.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
-const CONTEXT = 'Message privé';
+const CONTEXT = 'Message priv├®';
 
 function payload(embed) {
     return {
@@ -20,23 +21,23 @@ function payload(embed) {
 export default {
     data: new SlashCommandBuilder()
         .setName('dm')
-        .setDescription('Envoyer un message privé à un utilisateur (réservé au staff)')
+        .setDescription('Envoyer un message priv├® ├á un utilisateur (r├®serv├® au staff)')
         .addUserOption((option) =>
             option
                 .setName('user')
-                .setDescription('L’utilisateur à qui envoyer le MP')
+                .setDescription('LÔÇÖutilisateur ├á qui envoyer le MP')
                 .setRequired(true),
         )
         .addStringOption((option) =>
             option
                 .setName('message')
-                .setDescription('Le message à envoyer')
+                .setDescription('Le message ├á envoyer')
                 .setRequired(true),
         )
         .addBooleanOption((option) =>
             option
                 .setName('anonymous')
-                .setDescription('Envoyer le message anonymement (défaut : non)')
+                .setDescription('Envoyer le message anonymement (d├®faut : non)')
                 .setRequired(false),
         )
         .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
@@ -61,13 +62,13 @@ export default {
         try {
             if (message.length > 2000) {
                 return InteractionHelper.safeEditReply(interaction, payload(
-                    errorEmbed('Le message est trop long : 2000 caractères maximum.'),
+                    errorEmbed('Le message est trop long : 2000 caract├¿res maximum.'),
                 ));
             }
 
             if (targetUser.bot) {
                 return InteractionHelper.safeEditReply(interaction, payload(
-                    errorEmbed('Impossible d’envoyer un message privé à un bot.'),
+                    errorEmbed('Impossible dÔÇÖenvoyer un message priv├® ├á un bot.'),
                 ));
             }
 
@@ -97,25 +98,18 @@ export default {
                 },
             });
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`Le message a été envoyé à <@${targetUser.id}>.`, '✅ Message envoyé')
-                    .addFields(
-                        { name: 'Destinataire', value: `<@${targetUser.id}> • \`${targetUser.id}\``, inline: false },
-                        { name: 'Envoi', value: anonymous ? 'Anonyme' : 'Identifié', inline: true },
-                        { name: 'Longueur', value: `\`${formatNumber(message.length)}\` caractères`, inline: true },
-                    ),
-            ));
+            return sendSuccessToast(interaction, `Message envoyé à <@${targetUser.id}>.`, '\u2705');
         } catch (error) {
             logger.error('DM command error:', error);
 
             if (error.code === 50007) {
                 return InteractionHelper.safeEditReply(interaction, payload(
-                    errorEmbed(`Envoi impossible : <@${targetUser.id}> a fermé ses messages privés.`),
+                    errorEmbed(`Envoi impossible : <@${targetUser.id}> a ferm├® ses messages priv├®s.`),
                 ));
             }
 
             return InteractionHelper.safeEditReply(interaction, payload(
-                errorEmbed('L’envoi du message privé a échoué. Réessaie dans un instant.'),
+                errorEmbed('LÔÇÖenvoi du message priv├® a ├®chou├®. R├®essaie dans un instant.'),
             ));
         }
     },

@@ -1,10 +1,11 @@
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { logModerationAction } from '../../utils/moderation.js';
-import { errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { errorEmbed } from '../../utils/embeds.js';
 import { brandFooter } from '../../ui/kit.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 import { XlwyBotError, ErrorTypes } from '../../utils/errorHandler.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
@@ -112,15 +113,8 @@ export default {
                 },
             });
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`<@${targetUser.id}> a été expulsé du serveur.`, '✅ Membre expulsé')
-                    .addFields(
-                        { name: 'Membre', value: `<@${targetUser.id}> • \`${targetUser.id}\``, inline: false },
-                        { name: 'Motif', value: short(reason), inline: false },
-                        { name: 'Dossier', value: `\`#${caseId}\``, inline: true },
-                    ),
-            ));
-        } catch (error) {
+            return sendSuccessToast(interaction, `Membre expuls? : <@${targetUser.id}> (dossier #${caseId})`, '??');
+                } catch (error) {
             logger.error('Kick command error:', error);
             return InteractionHelper.safeEditReply(interaction, payload(
                 errorEmbed(error?.userMessage || 'Impossible d’expulser ce membre. Réessaie dans un instant.'),

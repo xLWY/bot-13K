@@ -2,6 +2,7 @@ import { createEmbed } from '../utils/embeds.js';
 import { performDeletionByCounterId } from '../commands/ServerStats/modules/serverstats_delete.js';
 import { logger } from '../utils/logger.js';
 import { InteractionHelper } from '../utils/interactionHelper.js';
+import { sendSuccessToast } from '../utils/successToast.js';
 
 export const counterDeleteActionHandler = {
   name: 'counter-delete',
@@ -56,10 +57,7 @@ export const counterDeleteActionHandler = {
         return;
       }
 
-      await interaction.editReply({
-        content: result.message,
-        components: []
-      }).catch(logger.error);
+      await sendSuccessToast(interaction, result.message, '✅');
     } catch (error) {
       logger.error('Error handling counter-delete button:', error);
       await InteractionHelper.sendErrorNotice(interaction, 'Une erreur est survenue lors du traitement de cette action.');

@@ -1,9 +1,10 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
-import { errorEmbed, successEmbed, warningEmbed } from '../../utils/embeds.js';
+import { errorEmbed, warningEmbed } from '../../utils/embeds.js';
 import { brandFooter } from '../../ui/kit.js';
 import { logEvent } from '../../utils/moderation.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
@@ -81,15 +82,8 @@ export default {
                 },
             });
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`<#${channel.id}> est déverrouillé. Tu peux parler à nouveau.`, '🔓 Salon déverrouillé')
-                    .addFields(
-                        { name: 'Salon', value: `<#${channel.id}>`, inline: true },
-                        { name: 'Permission', value: '`Envoyer des messages : autorisé`', inline: true },
-                        { name: 'Modérateur', value: `<@${interaction.user.id}>`, inline: false },
-                    ),
-            ));
-        } catch (error) {
+            return sendSuccessToast(interaction, `Salon d?verrouill? : <#${channel.id}>`, '??');
+                } catch (error) {
             logger.error('Unlock command error:', error);
             return InteractionHelper.safeEditReply(interaction, payload(
                 errorEmbed('Impossible de déverrouiller le salon. Vérifie que je possède « Gérer les salons ».'),

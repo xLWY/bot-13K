@@ -12,8 +12,9 @@ import {
 } from '../../services/giveawayService.js';
 import { logEvent, EVENT_TYPES } from '../../services/loggingService.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-import { createEmbed, errorEmbed } from '../../utils/embeds.js';
-import { brandFooter, discordTimestamp, formatNumber, guildIconUrl } from '../../ui/kit.js';
+import { errorEmbed } from '../../utils/embeds.js';
+import { brandFooter } from '../../ui/kit.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const FOOTER_CONTEXT = 'Création de concours';
 const NO_MENTIONS = { parse: [], repliedUser: false };
@@ -39,33 +40,6 @@ async function replyError(interaction, error) {
         interaction,
         privatePayload(interaction, errorPayload(getUserMessage(error))),
     );
-}
-
-function buildSuccessPayload(interaction, targetChannel, giveaway, durationString) {
-    const deadline = giveaway.endTime;
-    const embed = createEmbed({
-        title: '✅ Concours lancé',
-        description: `Le concours **${giveaway.prize}** est actif dans ${targetChannel}. Les participants peuvent réagir jusqu’à la clôture.`,
-        color: 'success',
-        thumbnail: guildIconUrl(interaction.guild, 96),
-        fields: [
-            {
-                name: '⏰ Clôture',
-                value: `${discordTimestamp(deadline, 'F')}\n${discordTimestamp(deadline, 'R')}`,
-                inline: false,
-            },
-            { name: '⏱️ Durée', value: `\`${durationString}\``, inline: true },
-            { name: '🏆 Gagnants', value: formatNumber(giveaway.winnerCount), inline: true },
-            {
-                name: '📩 Message',
-                value: `\`${giveaway.messageId}\` · [Ouvrir le concours](https://discord.com/channels/${interaction.guildId}/${targetChannel.id}/${giveaway.messageId})`,
-                inline: false,
-            },
-        ],
-        footer: brandFooter(FOOTER_CONTEXT),
-    });
-
-    return { embeds: [embed], components: [] };
 }
 
 export default {
@@ -241,13 +215,7 @@ export default {
             logger.info(`Giveaway created successfully: ${giveawayMessage.id} in ${targetChannel.name}`);
 
 
-            await InteractionHelper.safeReply(
-                interaction,
-                privatePayload(
-                    interaction,
-                    buildSuccessPayload(interaction, targetChannel, initialGiveawayData, durationString),
-                ),
-            );
+            return sendSuccessToast(interaction, `Concours lancé · message ${initialGiveawayData.messageId}`, '🎉');
 
         } catch (error) {
             await replyError(interaction, error);

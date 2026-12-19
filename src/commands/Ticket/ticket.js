@@ -4,10 +4,11 @@ import {
   ChannelType,
   MessageFlags,
 } from 'discord.js';
-import { createEmbed, errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { createEmbed, errorEmbed } from '../../utils/embeds.js';
 import { buildTicketTypeButtons } from '../../services/ticket.js';
 import { getGuildConfig } from '../../services/guildConfig.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 import { logger } from '../../utils/logger.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { brandFooter, formatNumber, guildIconUrl } from '../../ui/kit.js';
@@ -29,16 +30,16 @@ function errorReply(interaction, message) {
 export default {
     data: new SlashCommandBuilder()
         .setName('ticket')
-        .setDescription('Gère le système de tickets du serveur.')
+        .setDescription('G├¿re le syst├¿me de tickets du serveur.')
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
         .addSubcommand((subcommand) =>
             subcommand
                 .setName('setup')
-                .setDescription('Configure le panneau de création de tickets dans un salon spécifié.')
+                .setDescription('Configure le panneau de cr├®ation de tickets dans un salon sp├®cifi├®.')
                 .addChannelOption((option) =>
                     option
                         .setName('panel_channel')
-                        .setDescription('Le salon où le panneau de tickets sera envoyé.')
+                        .setDescription('Le salon o├╣ le panneau de tickets sera envoy├®.')
                         .addChannelTypes(ChannelType.GuildText)
                         .setRequired(true),
                 )
@@ -51,33 +52,33 @@ export default {
                 .addStringOption((option) =>
                     option
                         .setName('button_label')
-                        .setDescription('Le libellé du bouton de création de ticket (défaut : Ouvrir un ticket)')
+                        .setDescription('Le libell├® du bouton de cr├®ation de ticket (d├®faut : Ouvrir un ticket)')
                         .setRequired(false),
                 )
                 .addChannelOption((option) =>
                     option
                         .setName('category')
-                        .setDescription('La catégorie où les nouveaux tickets seront créés (facultatif).')
+                        .setDescription('La cat├®gorie o├╣ les nouveaux tickets seront cr├®├®s (facultatif).')
                         .addChannelTypes(ChannelType.GuildCategory)
                         .setRequired(false),
                 )
                 .addChannelOption((option) =>
                     option
                         .setName('closed_category')
-                        .setDescription('La catégorie où les tickets fermés seront déplacés (facultatif).')
+                        .setDescription('La cat├®gorie o├╣ les tickets ferm├®s seront d├®plac├®s (facultatif).')
                         .addChannelTypes(ChannelType.GuildCategory)
                         .setRequired(false),
                 )
                 .addRoleOption((option) =>
                     option
                         .setName('staff_role')
-                        .setDescription('Rôle ayant accès aux tickets. Ajoute les autres via /ticket dashboard.')
+                        .setDescription('R├┤le ayant acc├¿s aux tickets. Ajoute les autres via /ticket dashboard.')
                         .setRequired(false),
                 )
                 .addIntegerOption((option) =>
                     option
                         .setName('max_tickets_per_user')
-                        .setDescription('Nombre maximum de tickets qu’un utilisateur peut créer (défaut : 3)')
+                        .setDescription('Nombre maximum de tickets quÔÇÖun utilisateur peut cr├®er (d├®faut : 3)')
                         .setMinValue(1)
                         .setMaxValue(10)
                         .setRequired(false),
@@ -86,12 +87,12 @@ export default {
         .addSubcommand((subcommand) =>
             subcommand
                 .setName('dashboard')
-                .setDescription('Ouvre le tableau de bord interactif du système de tickets'),
+                .setDescription('Ouvre le tableau de bord interactif du syst├¿me de tickets'),
         )
         .addSubcommand((subcommand) =>
             subcommand
                 .setName('debug')
-                .setDescription('Diagnostique l’état du système de tickets (boutons, menus, modales)'),
+                .setDescription('Diagnostique lÔÇÖ├®tat du syst├¿me de tickets (boutons, menus, modales)'),
         ),
     category: 'ticket',
 
@@ -113,7 +114,7 @@ export default {
                     guildId: interaction.guildId,
                     commandName: 'ticket'
                 });
-                return errorReply(interaction, 'Tu as besoin de la permission `Gérer les salons` pour cette action.');
+                return errorReply(interaction, 'Tu as besoin de la permission `G├®rer les salons` pour cette action.');
             }
 
             const subcommand = interaction.options.getSubcommand();
@@ -121,8 +122,8 @@ export default {
             if (subcommand === 'debug') {
                 const check = (name, collection) =>
                     collection.has(name)
-                        ? `✅ \`${name}\``
-                        : `❌ \`${name}\``;
+                        ? `Ô£à \`${name}\``
+                        : `ÔØî \`${name}\``;
 
                 const buttonNames = [
                     'create_ticket',
@@ -141,10 +142,10 @@ export default {
                 const registeredButtons = buttonNames.filter((name) => client.buttons.has(name)).length;
 
                 const debugEmbed = createEmbed({
-                    title: '🔍 Diagnostic du système de tickets',
+                    title: '­ƒöì Diagnostic du syst├¿me de tickets',
                     description: [
-                        `Version déployée : ${botVersion}`,
-                        `Boutons attendus : \`${formatNumber(buttonNames.length)}\` (${formatNumber(registeredButtons)} chargés) • Menus : \`${formatNumber(client.selectMenus.size)}\` • Modales : \`${formatNumber(client.modals.size)}\``,
+                        `Version d├®ploy├®e : ${botVersion}`,
+                        `Boutons attendus : \`${formatNumber(buttonNames.length)}\` (${formatNumber(registeredButtons)} charg├®s) ÔÇó Menus : \`${formatNumber(client.selectMenus.size)}\` ÔÇó Modales : \`${formatNumber(client.modals.size)}\``,
                     ].join('\n'),
                     color: 'info',
                     thumbnail: guildIconUrl(interaction.guild, 128),
@@ -162,10 +163,10 @@ export default {
                             inline: true,
                         },
                         {
-                            name: 'Étapes suivantes',
+                            name: '├ëtapes suivantes',
                             value: client.buttons.has('create_ticket_direct')
-                                ? 'Tout est en ordre : recharge la page du panneau (ré-envoie-le avec `/ticket setup` dans un salon de test si besoin).'
-                                : 'Le bouton `create_ticket_direct` n’est pas chargé sur ce serveur. Le bot tourne avec une version périmée de `handlers/ticketButtons.js` — il faut redéployer.\n\n⚠️ Si une ligne `❌` apparaît pour TOUS les boutons, les interactions ne sont pas chargées du tout : vérifie `Error loading interaction` dans les logs.',
+                                ? 'Tout est en ordre : recharge la page du panneau (r├®-envoie-le avec `/ticket setup` dans un salon de test si besoin).'
+                                : 'Le bouton `create_ticket_direct` nÔÇÖest pas charg├® sur ce serveur. Le bot tourne avec une version p├®rim├®e de `handlers/ticketButtons.js` ÔÇö il faut red├®ployer.\n\nÔÜá´©Å Si une ligne `ÔØî` appara├«t pour TOUS les boutons, les interactions ne sont pas charg├®es du tout : v├®rifie `Error loading interaction` dans les logs.',
                         },
                     ],
                     footer: brandFooter('Diagnostic tickets'),
@@ -185,7 +186,7 @@ export default {
             if (subcommand === 'setup') {
                 const existingConfig = await getGuildConfig(client, interaction.guildId);
                 if (existingConfig?.ticketPanelChannelId) {
-                    return errorReply(interaction, `Ce serveur possède déjà un système de tickets (panneau dans <#${existingConfig.ticketPanelChannelId}>). Un seul système est pris en charge : utilise \`/ticket dashboard\` pour le modifier.`);
+                    return errorReply(interaction, `Ce serveur poss├¿de d├®j├á un syst├¿me de tickets (panneau dans <#${existingConfig.ticketPanelChannelId}>). Un seul syst├¿me est pris en charge : utilise \`/ticket dashboard\` pour le modifier.`);
                 }
 
                 const panelChannel = interaction.options.getChannel('panel_channel');
@@ -194,17 +195,17 @@ export default {
                 const staffRole = interaction.options.getRole('staff_role');
                 const panelMessage =
                     interaction.options.getString('panel_message') ||
-                    'Bonjour ! Besoin d’aide ou d’une question ? Clique sur le bouton ci-dessous pour ouvrir un ticket.';
+                    'Bonjour ! Besoin dÔÇÖaide ou dÔÇÖune question ? Clique sur le bouton ci-dessous pour ouvrir un ticket.';
                 const buttonLabel =
                     interaction.options.getString('button_label') ||
                     'Ouvrir un ticket';
                 const maxTicketsPerUser = interaction.options.getInteger('max_tickets_per_user') || 3;
 
                 const setupEmbed = createEmbed({
-                    title: '🎫 Centre d’aide',
+                    title: '­ƒÄ½ Centre dÔÇÖaide',
                     description: `${panelMessage}\n\nClique sur le bouton ci-dessous pour ouvrir un ticket.`,
                     color: 'info',
-                    footer: brandFooter('Centre d’aide'),
+                    footer: brandFooter('Centre dÔÇÖaide'),
                 });
 
                 try {
@@ -240,35 +241,24 @@ export default {
                     const successFields = [
                         { name: 'Salon du panneau', value: `${panelChannel}`, inline: true },
                         {
-                            name: 'Catégorie des tickets',
-                            value: categoryChannel ? `${categoryChannel}` : 'Nouvelle catégorie « Tickets »',
+                            name: 'Cat├®gorie des tickets',
+                            value: categoryChannel ? `${categoryChannel}` : 'Nouvelle cat├®gorie ┬½ Tickets ┬╗',
                             inline: true,
                         },
                         {
-                            name: 'Catégorie fermée',
+                            name: 'Cat├®gorie ferm├®e',
                             value: closedCategoryChannel ? `${closedCategoryChannel}` : 'Aucune',
                             inline: true,
                         },
                         {
-                            name: 'Rôle staff',
+                            name: 'R├┤le staff',
                             value: staffRole ? `${staffRole}` : 'Aucun (ajoutable via le dashboard)',
                             inline: true,
                         },
                         { name: 'Tickets max par membre', value: `\`${formatNumber(maxTicketsPerUser)}\``, inline: true },
                     ];
 
-                    const replyEmbed = successEmbed(
-                        'Le panneau est en ligne. Les nouveaux tickets apparaîtront dans la catégorie choisie.',
-                        '✅ Panneau de tickets configuré',
-                    );
-                    replyEmbed.addFields(successFields);
-                    replyEmbed.setFooter(brandFooter('Configuration des tickets'));
-
-                    await InteractionHelper.safeEditReply(interaction, {
-                        embeds: [replyEmbed],
-                        allowedMentions: NO_MENTIONS,
-                        flags: MessageFlags.Ephemeral,
-                    });
+                    await sendSuccessToast(interaction, `Panneau de tickets configur\u00e9 dans ${channel}.`, '\u2705');
 
                     logger.info('Ticket panel setup completed', {
                         userId: interaction.user.id,
@@ -283,24 +273,24 @@ export default {
                     });
 
                     const logEmbed = createEmbed({
-                        title: '🔧 Mise en place du système de tickets',
-                        description: `Le panneau de tickets a été configuré dans ${panelChannel} par ${interaction.user}.`,
+                        title: '­ƒöº Mise en place du syst├¿me de tickets',
+                        description: `Le panneau de tickets a ├®t├® configur├® dans ${panelChannel} par ${interaction.user}.`,
                         color: 'warning',
                         fields: [
                             { name: 'Salon du panneau', value: panelChannel.toString(), inline: true },
                             {
-                                name: 'Catégorie des tickets',
-                                value: categoryChannel ? categoryChannel.toString() : 'Aucune spécifiée.',
+                                name: 'Cat├®gorie des tickets',
+                                value: categoryChannel ? categoryChannel.toString() : 'Aucune sp├®cifi├®e.',
                                 inline: true,
                             },
                             {
-                                name: 'Catégorie fermée',
-                                value: closedCategoryChannel ? closedCategoryChannel.toString() : 'Aucune spécifiée.',
+                                name: 'Cat├®gorie ferm├®e',
+                                value: closedCategoryChannel ? closedCategoryChannel.toString() : 'Aucune sp├®cifi├®e.',
                                 inline: true,
                             },
                             {
-                                name: 'Rôles staff',
-                                value: staffRole ? staffRole.toString() : 'Aucun spécifié.',
+                                name: 'R├┤les staff',
+                                value: staffRole ? staffRole.toString() : 'Aucun sp├®cifi├®.',
                                 inline: true,
                             },
                             {
@@ -309,7 +299,7 @@ export default {
                                 inline: true,
                             },
                             {
-                                name: 'Modérateur',
+                                name: 'Mod├®rateur',
                                 value: `${interaction.user.tag} (${interaction.user.id})`,
                                 inline: false,
                             },
@@ -325,7 +315,7 @@ export default {
                         guildId: interaction.guildId,
                         commandName: 'ticket_setup'
                     });
-                    await errorReply(interaction, 'Impossible d’envoyer le panneau de tickets ou d’enregistrer la configuration. Vérifie les permissions du bot et la connexion à la base de données.');
+                    await errorReply(interaction, 'Impossible dÔÇÖenvoyer le panneau de tickets ou dÔÇÖenregistrer la configuration. V├®rifie les permissions du bot et la connexion ├á la base de donn├®es.');
                 }
             }
         } catch (error) {
@@ -336,7 +326,7 @@ export default {
                 guildId: interaction.guildId,
                 commandName: 'ticket'
             });
-            await errorReply(interaction, 'Impossible de terminer la commande tickets. Réessaie dans un instant.');
+            await errorReply(interaction, 'Impossible de terminer la commande tickets. R├®essaie dans un instant.');
         }
     },
 };

@@ -1,9 +1,10 @@
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags, ChannelType } from 'discord.js';
 import { setLoggingChannel, getLoggingStatus, EVENT_TYPES } from '../../services/loggingService.js';
 import { getGuildConfig, updateGuildConfig } from '../../services/guildConfig.js';
-import { createEmbed, errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { createEmbed, errorEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { brandFooter, buildNavRow, buildPageJumpRow, formatNumber, progressBar } from '../../ui/kit.js';
 
@@ -35,15 +36,15 @@ function buildExclusionsPayload(users, channels, page) {
     const slice = entries.slice(currentPage * EXCLUSION_PAGE_SIZE, (currentPage + 1) * EXCLUSION_PAGE_SIZE);
 
     const embed = createEmbed({
-        title: '🔍 Exclusions des logs',
+        title: '­ƒöì Exclusions des logs',
         description: entries.length
-            ? `Un événement lié à ces éléments n’est **jamais** journalisé.\nPage **${currentPage + 1}/${pageCount}** ${progressBar(currentPage + 1, pageCount, 10)}.`
-            : 'Aucun utilisateur ni salon n’est exclu : tous les événements sont journalisés.',
+            ? `Un ├®v├®nement li├® ├á ces ├®l├®ments nÔÇÖest **jamais** journalis├®.\nPage **${currentPage + 1}/${pageCount}** ${progressBar(currentPage + 1, pageCount, 10)}.`
+            : 'Aucun utilisateur ni salon nÔÇÖest exclu : tous les ├®v├®nements sont journalis├®s.',
         color: entries.length ? 'warning' : 'info',
         fields: entries.length
             ? [{
-                name: `Éléments exclus (${formatNumber(entries.length)})`,
-                value: slice.map((entry) => `• ${entry.kind} : ${entry.mention}`).join('\n'),
+                name: `├ël├®ments exclus (${formatNumber(entries.length)})`,
+                value: slice.map((entry) => `ÔÇó ${entry.kind} : ${entry.mention}`).join('\n'),
             }]
             : [{
                 name: 'Aucune exclusion',
@@ -132,16 +133,16 @@ function attachExclusionCollector(reply, userId, users, channels) {
 export default {
     data: new SlashCommandBuilder()
         .setName('logs')
-        .setDescription('Les logs sont envoyés en MP au propriétaire du bot. Définit un canal de secours')
+        .setDescription('Les logs sont envoy├®s en MP au propri├®taire du bot. D├®finit un canal de secours')
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addChannelOption(option =>
             option.setName('channel')
-                .setDescription('Canal textuel de secours, utilisé seulement si le MP échoue')
+                .setDescription('Canal textuel de secours, utilis├® seulement si le MP ├®choue')
                 .setRequired(false)
                 .addChannelTypes(ChannelType.GuildText))
         .addStringOption(option =>
             option.setName('exclusions')
-                .setDescription('Vide la liste des utilisateurs/canaux ignorés qui bloquent des logs')
+                .setDescription('Vide la liste des utilisateurs/canaux ignor├®s qui bloquent des logs')
                 .setRequired(false)
                 .addChoices(
                     { name: 'Vider les exclusions', value: 'clear' },
@@ -162,7 +163,7 @@ export default {
         }
 
         if (!isBotOwner(interaction.user.id) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-            return errorReply(interaction, 'Tu as besoin de la permission **Gérer le serveur** pour configurer les logs.');
+            return errorReply(interaction, 'Tu as besoin de la permission **G├®rer le serveur** pour configurer les logs.');
         }
 
         const channel = interaction.options.getChannel('channel');
@@ -179,17 +180,7 @@ export default {
                     await updateGuildConfig(client, interaction.guild.id, {
                         logIgnore: { users: [], channels: [] }
                     });
-                    const embed = successEmbed('Tous les logs repartent comme avant.', '✅ Exclusions vidées');
-                    embed.addFields(
-                        { name: 'Utilisateurs retirés', value: `\`${formatNumber(users.length)}\``, inline: true },
-                        { name: 'Canaux retirés', value: `\`${formatNumber(channels.length)}\``, inline: true },
-                    );
-                    embed.setFooter(brandFooter(FOOTER_CONTEXT));
-                    return InteractionHelper.safeEditReply(interaction, {
-                        embeds: [embed],
-                        allowedMentions: NO_MENTIONS,
-                        flags: MessageFlags.Ephemeral,
-                    });
+                    return sendSuccessToast(interaction, 'Exclusions de logs vid?es.', '?');
                 }
 
                 const payload = buildExclusionsPayload(users, channels, 0);
@@ -202,34 +193,21 @@ export default {
 
             if (channel) {
                 if (channel.guildId !== interaction.guildId) {
-                    return errorReply(interaction, `<#${channel.id}> n’est pas dans ce serveur.`);
+                    return errorReply(interaction, `<#${channel.id}> nÔÇÖest pas dans ce serveur.`);
                 }
 
                 const success = await setLoggingChannel(client, interaction.guild.id, channel.id);
                 if (!success) {
-                    return errorReply(interaction, 'Échec de la configuration du canal des logs. Réessaie dans un instant.');
+                    return errorReply(interaction, '├ëchec de la configuration du canal des logs. R├®essaie dans un instant.');
                 }
 
                 logger.info(`[Logs] Set logging channel to ${channel.name} (${channel.id}) in ${interaction.guild.name} (${interaction.guild.id}) by ${interaction.user.tag}`);
 
-                const embed = successEmbed(
-                    'Les logs restent envoyés en message privé au propriétaire du bot ; ce salon ne reçoit les logs que si le MP échoue.',
-                    '✅ Canal de secours configuré',
-                );
-                embed.addFields(
-                    { name: 'Canal', value: `${channel}`, inline: true },
-                    { name: 'Types d’événements', value: `\`${formatNumber(Object.keys(EVENT_TYPES).length)}\``, inline: true },
-                );
-                embed.setFooter(brandFooter(FOOTER_CONTEXT));
-                await InteractionHelper.safeEditReply(interaction, {
-                    embeds: [embed],
-                    allowedMentions: NO_MENTIONS,
-                    flags: MessageFlags.Ephemeral,
-                });
+                await sendSuccessToast(interaction, `${targetLabel} ${changed ? 'ajout? aux' : 'retir? des'} exclusions de logs.`, '?');
 
                 try {
                     await channel.send({
-                        content: '📝 Canal de Secours Actif — Ce canal est désormais le **canal de secours** du bot. Les logs partent en message privé au propriétaire ; ce salon ne reçoit les logs qu’en cas d’échec du DM.'
+                        content: '­ƒôØ Canal de Secours Actif ÔÇö Ce canal est d├®sormais le **canal de secours** du bot. Les logs partent en message priv├® au propri├®taire ; ce salon ne re├ºoit les logs quÔÇÖen cas dÔÇÖ├®chec du DM.'
                     });
                 } catch {
                     logger.warn(`[Logs] Could not send confirmation in logs channel ${channel.id} (missing Send/Embed permissions?)`);
@@ -258,22 +236,22 @@ export default {
                 : 'Aucun';
 
             const embed = createEmbed({
-                title: '📝 Statut des logs',
+                title: '­ƒôØ Statut des logs',
                 description: hasExclusions
-                    ? `⚠️ **${formatNumber(ignoredUsers.length)} utilisateur(s)** et **${formatNumber(ignoredChannels.length)} salon(s)** sont exclus : leurs événements ne sont jamais journalisés. Utilise \`/logs exclusions:Voir les exclusions\` pour les consulter.`
-                    : 'Les logs sont envoyés en message privé aux propriétaires du bot. Aucune exclusion n’est active.',
+                    ? `ÔÜá´©Å **${formatNumber(ignoredUsers.length)} utilisateur(s)** et **${formatNumber(ignoredChannels.length)} salon(s)** sont exclus : leurs ├®v├®nements ne sont jamais journalis├®s. Utilise \`/logs exclusions:Voir les exclusions\` pour les consulter.`
+                    : 'Les logs sont envoy├®s en message priv├® aux propri├®taires du bot. Aucune exclusion nÔÇÖest active.',
                 color: hasExclusions ? 'warning' : 'info',
                 fields: [
-                    { name: 'Destination', value: 'Message privé aux propriétaires du bot' },
+                    { name: 'Destination', value: 'Message priv├® aux propri├®taires du bot' },
                     { name: 'Canal de secours', value: fallbackLine },
                     {
-                        name: 'Événements actifs',
+                        name: '├ëv├®nements actifs',
                         value: `\`${formatNumber(enabledCount)} / ${formatNumber(totalCount)}\` ${progressBar(enabledCount, totalCount, 10)}`,
                     },
                     {
                         name: 'Exclusions',
                         value: hasExclusions
-                            ? `\`${formatNumber(ignoredUsers.length)}\` utilisateur(s) • \`${formatNumber(ignoredChannels.length)}\` salon(s)`
+                            ? `\`${formatNumber(ignoredUsers.length)}\` utilisateur(s) ÔÇó \`${formatNumber(ignoredChannels.length)}\` salon(s)`
                             : 'Aucune',
                     },
                 ],
@@ -287,7 +265,7 @@ export default {
             });
         } catch (error) {
             logger.error(`[Logs] Failed to configure logging for guild ${interaction.guild.id}:`, error);
-            await errorReply(interaction, 'Une erreur est survenue lors de la configuration des logs. Réessaie dans un instant.');
+            await errorReply(interaction, 'Une erreur est survenue lors de la configuration des logs. R├®essaie dans un instant.');
         }
     }
 };

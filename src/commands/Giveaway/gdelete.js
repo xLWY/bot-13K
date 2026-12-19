@@ -5,8 +5,9 @@ import { XlwyBotError, ErrorTypes, getUserMessage } from '../../utils/errorHandl
 import { getGuildGiveaways, deleteGiveaway } from '../../utils/giveaways.js';
 import { logEvent, EVENT_TYPES } from '../../services/loggingService.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-import { createEmbed, errorEmbed } from '../../utils/embeds.js';
-import { brandFooter, formatNumber, guildIconUrl } from '../../ui/kit.js';
+import { errorEmbed } from '../../utils/embeds.js';
+import { brandFooter } from '../../ui/kit.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const FOOTER_CONTEXT = 'Suppression de concours';
 const NO_MENTIONS = { parse: [], repliedUser: false };
@@ -32,48 +33,6 @@ async function replyError(interaction, error) {
         interaction,
         privatePayload(interaction, errorPayload(getUserMessage(error))),
     );
-}
-
-function cleanText(value) {
-    return String(value ?? 'Inconnu').replace(/[`@]/g, '').slice(0, 80);
-}
-
-function buildSuccessPayload(interaction, giveaway, { deletedMessage, channelName, winnerIds, wasEnded }) {
-    const displayChannel = channelName === 'unknown-channel'
-        ? 'salon inconnu'
-        : cleanText(channelName);
-
-    const winnerStatus = winnerIds.length > 0
-        ? `Ce concours avait déjà ${formatNumber(winnerIds.length)} gagnant(s).`
-        : wasEnded
-            ? 'Ce concours était terminé sans gagnant valide.'
-            : 'Aucun gagnant n’avait été tiré avant la suppression.';
-
-    const embed = createEmbed({
-        title: '✅ Concours supprimé',
-        description: `Le concours **${cleanText(giveaway.prize)}** a été retiré de la base de données. ${winnerStatus}`,
-        color: 'success',
-        thumbnail: guildIconUrl(interaction.guild, 96),
-        fields: [
-            {
-                name: '🧹 Message',
-                value: deletedMessage
-                    ? `Supprimé dans \`#${displayChannel}\``
-                    : 'Introuvable ou salon inaccessible',
-                inline: false,
-            },
-            {
-                name: '👥 Participations',
-                value: formatNumber(giveaway.participants?.length ?? 0),
-                inline: true,
-            },
-            { name: '🗂️ État', value: wasEnded ? 'Terminé' : 'Actif', inline: true },
-            { name: '🆔 Identifiant', value: `\`${giveaway.messageId}\``, inline: true },
-        ],
-        footer: brandFooter(FOOTER_CONTEXT),
-    });
-
-    return { embeds: [embed], components: [] };
 }
 
 export default {
@@ -245,13 +204,7 @@ export default {
                 logger.debug('Error logging giveaway deletion:', logError);
             }
 
-            return InteractionHelper.safeReply(
-                interaction,
-                privatePayload(
-                    interaction,
-                    buildSuccessPayload(interaction, giveaway, { deletedMessage, channelName, winnerIds, wasEnded }),
-                ),
-            );
+            return sendSuccessToast(interaction, `Concours supprimé · message ${messageId}`, '🎉');
 
         } catch (error) {
             await replyError(interaction, error);

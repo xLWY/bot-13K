@@ -10,8 +10,9 @@ import {
 } from '../../services/giveawayService.js';
 import { logEvent, EVENT_TYPES } from '../../services/loggingService.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-import { createEmbed, errorEmbed } from '../../utils/embeds.js';
-import { brandFooter, formatNumber, guildIconUrl } from '../../ui/kit.js';
+import { errorEmbed } from '../../utils/embeds.js';
+import { brandFooter } from '../../ui/kit.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const FOOTER_CONTEXT = 'Fin de concours';
 const NO_MENTIONS = { parse: [], repliedUser: false };
@@ -37,37 +38,6 @@ async function replyError(interaction, error) {
         interaction,
         privatePayload(interaction, errorPayload(getUserMessage(error))),
     );
-}
-
-function cleanText(value) {
-    return String(value ?? 'Concours mystère').replace(/[`@]/g, '').slice(0, 80);
-}
-
-function buildSuccessPayload(interaction, giveaway, channel, messageId, winners, participantCount) {
-    const prize = cleanText(giveaway.prize);
-    const hasWinners = winners.length > 0;
-    const embed = createEmbed({
-        title: '✅ Concours terminé',
-        description: hasWinners
-            ? `Le concours **${prize}** est terminé dans ${channel}.`
-            : `Le concours **${prize}** est terminé dans ${channel}, sans participation valide.`,
-        color: 'success',
-        thumbnail: guildIconUrl(interaction.guild, 96),
-        fields: [
-            {
-                name: '🏆 Gagnants',
-                value: hasWinners
-                    ? winners.map((id) => `<@${id}>`).join(', ')
-                    : 'Aucun gagnant',
-                inline: false,
-            },
-            { name: '👥 Participants', value: formatNumber(participantCount), inline: true },
-            { name: '🆔 Message', value: `\`${messageId}\``, inline: true },
-        ],
-        footer: brandFooter(FOOTER_CONTEXT),
-    });
-
-    return { embeds: [embed], components: [] };
 }
 
 export default {
@@ -249,20 +219,7 @@ export default {
 
             logger.info(`Giveaway successfully ended by ${interaction.user.tag}: ${messageId}`);
 
-            return InteractionHelper.safeReply(
-                interaction,
-                privatePayload(
-                    interaction,
-                    buildSuccessPayload(
-                        interaction,
-                        updatedGiveaway,
-                        channel,
-                        messageId,
-                        winners,
-                        endResult.participantCount,
-                    ),
-                ),
-            );
+            return sendSuccessToast(interaction, `Concours terminé · message ${messageId}`, '🎉');
 
         } catch (error) {
             await replyError(interaction, error);

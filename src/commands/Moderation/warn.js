@@ -1,11 +1,12 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { logModerationAction } from '../../utils/moderation.js';
-import { errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { errorEmbed } from '../../utils/embeds.js';
 import { brandFooter, formatNumber } from '../../ui/kit.js';
 import { logger } from '../../utils/logger.js';
 import { WarningService } from '../../services/warningService.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
 const CONTEXT = 'Avertissement';
@@ -99,15 +100,7 @@ export default {
                 },
             });
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`<@${target.id}> a reçu un avertissement.`, '⚠️ Avertissement enregistré')
-                    .addFields(
-                        { name: 'Membre', value: `<@${target.id}> • \`${target.id}\``, inline: false },
-                        { name: 'Motif', value: short(reason), inline: false },
-                        { name: 'Total', value: `\`${formatNumber(totalWarns)}\` avertissement(s)`, inline: true },
-                        { name: 'Modérateur', value: `<@${moderator.id}>`, inline: true },
-                    ),
-            ));
+            return sendSuccessToast(interaction, `Avertissement enregistr? pour <@${target.id}> (total ${currentWarnings})`, '??');
         } catch (error) {
             logger.error('Warn command error:', error);
             const knownMessages = new Set([

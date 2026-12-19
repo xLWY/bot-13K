@@ -1,11 +1,12 @@
 import { PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { errorEmbed, warningEmbed } from '../../utils/embeds.js';
-import { formatNumber } from '../../ui/kit.js';
+import { brandFooter, formatNumber } from '../../ui/kit.js';
 import { logEvent } from '../../utils/moderation.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { recordPrefixDiagnostic } from '../../utils/commandDiagnostics.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
 const CONTEXT = 'Purge de messages';
@@ -21,38 +22,12 @@ function payload(embed) {
 const ALL_WORDS = new Set(['all', 'tout', 'tous', 'everything']);
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_BATCHES = 50; // 5 000 messages max par purge totale
-const TOAST_MS = 3000;
 
-/**
- * Confirmation légère : texte court avec emoji, pas d'embed, auto-supprimée.
- * Utilisée pour tous les retours de réussite de `clear`.
- */
+/** Confirmation courte, sans embed, auto-supprimée après 3 s. */
 async function sendToast(interaction, text) {
-  const payload = { content: `✅ ${text}`, allowedMentions: { parse: [] } };
-  let sent = null;
-
-  if (interaction.isPrefixCommand?.()) {
-    try {
-      sent = await interaction.channel?.send?.(payload) ?? null;
-    } catch (error) {
-      logger.debug(`[Clear] Toast channel send failed: ${error.code || error.message}`);
-    }
-    if (!sent) {
-      sent = await interaction.user.send(payload).catch((error) => {
-        logger.debug(`[Clear] Toast DM failed: ${error.code || error.message}`);
-        return null;
-      });
-    }
-  } else {
-    const ok = await InteractionHelper.safeEditReply(interaction, payload);
-    if (ok) sent = await interaction.fetchReply().catch(() => null);
-  }
-
-  if (sent && typeof sent.delete === 'function') {
-    setTimeout(() => sent.delete().catch(() => {}), TOAST_MS).unref?.();
-  }
-  recordPrefixDiagnostic('clear_toast', { visible: Boolean(sent) });
-  return Boolean(sent);
+  const sent = await sendSuccessToast(interaction, text, '✅');
+  recordPrefixDiagnostic('clear_toast', { visible: sent });
+  return sent;
 }
 
 /** Accepte un nombre (1-100) ou `all` / `tout`. */

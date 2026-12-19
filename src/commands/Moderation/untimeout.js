@@ -1,9 +1,10 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
-import { errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { errorEmbed } from '../../utils/embeds.js';
 import { brandFooter } from '../../ui/kit.js';
 import { logger } from '../../utils/logger.js';
 import { ModerationService } from '../../services/moderationService.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
 const CONTEXT = 'Fin de timeout';
@@ -50,15 +51,8 @@ export default {
                 moderator: interaction.member,
             });
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`Le timeout de <@${targetUser.id}> a été levé.`, '✅ Timeout levé')
-                    .addFields(
-                        { name: 'Membre', value: `<@${targetUser.id}> • \`${targetUser.id}\``, inline: false },
-                        { name: 'Statut', value: '🟢 Peut de nouveau participer', inline: true },
-                        { name: 'Modérateur', value: `<@${interaction.user.id}>`, inline: true },
-                    ),
-            ));
-        } catch (error) {
+            return sendSuccessToast(interaction, `Timeout lev? : <@${targetUser.id}>`, '?');
+                } catch (error) {
             logger.error('Untimeout command error:', error);
             return InteractionHelper.safeEditReply(interaction, payload(
                 errorEmbed(error?.userMessage || 'Impossible de lever le timeout. Réessaie dans un instant.'),

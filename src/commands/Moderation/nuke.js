@@ -2,12 +2,13 @@ import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { logEvent } from '../../utils/moderation.js';
 import { logger } from '../../utils/logger.js';
-import { errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { errorEmbed } from '../../utils/embeds.js';
 import { brandFooter } from '../../ui/kit.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
-const CONTEXT = 'Recréation du salon';
+const CONTEXT = 'Recr├®ation du salon';
 
 function payload(embed) {
     return {
@@ -20,7 +21,7 @@ function payload(embed) {
 export default {
     data: new SlashCommandBuilder()
         .setName('nuke')
-        .setDescription('Supprime et recrée ce salon à l’identique, effaçant tous les messages.')
+        .setDescription('Supprime et recr├®e ce salon ├á lÔÇÖidentique, effa├ºant tous les messages.')
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
     category: 'moderation',
 
@@ -37,7 +38,7 @@ export default {
 
         if (!isBotOwner(interaction.member.id) && !interaction.member.permissions.has(PermissionFlagsBits.ManageChannels)) {
             return InteractionHelper.safeEditReply(interaction, payload(
-                errorEmbed('Tu as besoin de la permission **Gérer les salons** pour détruire un salon.'),
+                errorEmbed('Tu as besoin de la permission **G├®rer les salons** pour d├®truire un salon.'),
             ));
         }
 
@@ -45,7 +46,7 @@ export default {
 
         if (!channel || !channel.guild || typeof channel.clone !== 'function') {
             return InteractionHelper.safeEditReply(interaction, payload(
-                errorEmbed('Cette commande ne peut être utilisée que dans un salon de serveur.'),
+                errorEmbed('Cette commande ne peut ├¬tre utilis├®e que dans un salon de serveur.'),
             ));
         }
 
@@ -53,14 +54,14 @@ export default {
             const position = channel.rawPosition ?? channel.position;
 
             const newChannel = await channel.clone({
-                reason: `Salon détruit par ${interaction.user.tag}`,
+                reason: `Salon d├®truit par ${interaction.user.tag}`,
             });
 
             await newChannel.setPosition(position).catch((err) => {
                 logger.warn('Could not restore exact channel position after nuke:', err);
             });
 
-            await channel.delete(`Salon détruit par ${interaction.user.tag}`);
+            await channel.delete(`Salon d├®truit par ${interaction.user.tag}`);
 
             await logEvent({
                 client,
@@ -78,22 +79,14 @@ export default {
                 },
             });
 
-            const nukeMessage = await newChannel.send(`💥 Salon détruit avec succès, ${interaction.user} !`);
+            const nukeMessage = await newChannel.send(`­ƒÆÑ Salon d├®truit avec succ├¿s, ${interaction.user} !`);
             setTimeout(() => nukeMessage.delete().catch(() => {}), 3000);
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`Le salon a été recréé : <#${newChannel.id}>. Tous les anciens messages ont été effacés.`, '💥 Salon recréé')
-                    .addFields(
-                        { name: 'Nouveau salon', value: `<#${newChannel.id}>`, inline: true },
-                        { name: 'Ancien salon', value: `\`${channel.id}\``, inline: true },
-                        { name: 'Catégorie', value: newChannel.parent?.name || 'Aucune', inline: false },
-                        { name: 'Modérateur', value: `<@${interaction.user.id}>`, inline: false },
-                    ),
-            ));
+            return sendSuccessToast(interaction, `Salon recréé : <#${newChannel.id}>.`, '\uD83D\uDCA5');
         } catch (error) {
             logger.error('Nuke command error:', error);
             const message = payload(errorEmbed(
-                'Impossible de recréer le salon. Vérifie que je possède « Gérer les salons » et la permission de créer des salons.',
+                'Impossible de recr├®er le salon. V├®rifie que je poss├¿de ┬½ G├®rer les salons ┬╗ et la permission de cr├®er des salons.',
             ));
             const delivered = await InteractionHelper.safeEditReply(interaction, message);
             if (!delivered) {

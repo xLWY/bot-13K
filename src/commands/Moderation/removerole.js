@@ -1,8 +1,9 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
-import { errorEmbed, successEmbed, warningEmbed } from '../../utils/embeds.js';
+import { errorEmbed, warningEmbed } from '../../utils/embeds.js';
 import { brandFooter } from '../../ui/kit.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 import { logger } from '../../utils/logger.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
@@ -208,15 +209,8 @@ export default {
                 `[RemoveRole] ${interaction.user.tag} a retiré le rôle ${role.name} (${role.id}) à ${targetMember.user.tag} (${targetMember.id}) dans ${guild.name}`,
             );
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`<@${targetMember.id}> a perdu le rôle \`${cleanLabel(role.name)}\`.`, '✅ Rôle retiré')
-                    .addFields(
-                        { name: 'Membre', value: `<@${targetMember.id}> • \`${targetMember.id}\``, inline: false },
-                        { name: 'Rôle', value: `\`${cleanLabel(role.name)}\` • \`${role.id}\``, inline: false },
-                        { name: 'Modérateur', value: `<@${interaction.user.id}>`, inline: true },
-                    ),
-            ));
-        } catch (error) {
+            return sendSuccessToast(interaction, `R?le retir? ? <@${targetMember.id}> : ${cleanLabel(role.name)}`, '?');
+                } catch (error) {
             logger.error('RemoveRole command error:', error);
             return fail(interaction, 'Impossible de retirer ce rôle. Vérifie mes permissions et la position de mon rôle.');
         }

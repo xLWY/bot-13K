@@ -11,6 +11,7 @@ import { logger } from '../../../utils/logger.js';
 
 
 import { InteractionHelper } from '../../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../../utils/successToast.js';
 import { isBotOwner } from '../../../utils/ownerIds.js';
 export async function handleUpdate(interaction, client) {
     const guild = interaction.guild;
@@ -82,26 +83,7 @@ export async function handleUpdate(interaction, client) {
 
         const finalChannel = guild.channels.cache.get(updatedCounter.channelId);
 
-        const embed = createEmbed({
-            title: 'Compteur mis à jour',
-            description: 'Le compteur sera actualisé automatiquement toutes les 6 minutes.',
-            color: getColor('success'),
-            fields: [
-                {
-                    name: 'Type',
-                    value: `${getCounterEmoji(oldType)} ${getCounterTypeLabel(oldType)} → ${getCounterEmoji(newType)} ${getCounterTypeLabel(newType)}`,
-                    inline: false,
-                },
-                { name: 'Salon', value: `${finalChannel}`, inline: true },
-                { name: 'Nom du salon', value: `\`${finalChannel.name}\``, inline: true },
-            ],
-            footer: brandFooter('Compteurs'),
-        });
-
-        await InteractionHelper.safeEditReply(interaction, {
-            embeds: [embed],
-            allowedMentions: { parse: [] },
-        }).catch(logger.error);
+        await sendSuccessToast(interaction, `Compteur mis ? jour : ${newName}`, '?');
 
     } catch (error) {
         logger.error("Error updating counter:", error);

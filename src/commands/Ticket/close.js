@@ -1,7 +1,8 @@
 import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 import { logger } from '../../utils/logger.js';
-import { errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { errorEmbed } from '../../utils/embeds.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 import { getTicketPermissionContext } from '../../utils/ticketPermissions.js';
 import { closeTicket } from '../../services/ticket.js';
 import { brandFooter, discordTimestamp, formatNumber } from '../../ui/kit.js';
@@ -59,35 +60,8 @@ export default {
             }
 
             const ticket = result.ticketData ?? {};
-            const embed = successEmbed('Le ticket est fermé.', '✅ Ticket fermé');
-            embed.addFields(
-                { name: 'Salon', value: `${channel}`, inline: true },
-                ...(ticket.ticketNumber
-                    ? [{ name: 'Ticket', value: `\`#${formatNumber(ticket.ticketNumber)}\``, inline: true }]
-                    : []),
-                { name: 'Fermé le', value: discordTimestamp(ticket.closedAt) },
-                { name: 'Motif', value: reason },
-                { name: 'Par', value: `${interaction.user}` },
-            );
-            embed.setFooter(brandFooter(FOOTER_CONTEXT));
-
-            await InteractionHelper.safeEditReply(interaction, {
-                embeds: [embed],
-                allowedMentions: NO_MENTIONS,
-                flags: MessageFlags.Ephemeral,
-            });
-
-            logger.info('Ticket closed successfully', {
-                userId: interaction.user.id,
-                userTag: interaction.user.tag,
-                channelId: channel.id,
-                channelName: channel.name,
-                guildId: interaction.guildId,
-                reason: 'Aucun motif précisé.',
-                commandName: 'close'
-            });
-
-        } catch (error) {
+            return sendSuccessToast(interaction, 'Ticket ferm?.', '?');
+                } catch (error) {
             logger.error('Error executing close command', {
                 error: error.message,
                 stack: error.stack,

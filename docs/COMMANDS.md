@@ -34,6 +34,13 @@ refused. Check, in order:
 5. Test with another account that shares a server with the bot to isolate a
    per-account configuration issue.
 
+## Success confirmations
+
+Success replies are short plain-text toasts with an emoji (no embed) and are
+deleted automatically after 3 seconds. Errors and warnings stay visible;
+dashboards and command results (lists, panels, giveaway announcements, stats)
+keep their embeds.
+
 ## Root commands
 
 | Command | Description | DM |

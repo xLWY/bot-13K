@@ -1,10 +1,11 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { logModerationAction } from '../../utils/moderation.js';
-import { errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { errorEmbed } from '../../utils/embeds.js';
 import { brandFooter, discordTimestamp } from '../../ui/kit.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 import { XlwyBotError, ErrorTypes } from '../../utils/errorHandler.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
@@ -134,16 +135,7 @@ export default {
                 },
             });
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`<@${targetUser.id}> est en timeout pendant ${durationDisplay}.`, '⏳ Timeout appliqué')
-                    .addFields(
-                        { name: 'Membre', value: `<@${targetUser.id}> • \`${targetUser.id}\``, inline: false },
-                        { name: 'Durée', value: durationDisplay, inline: true },
-                        { name: 'Fin', value: discordTimestamp(Date.now() + durationMs, 'F'), inline: true },
-                        { name: 'Motif', value: short(reason), inline: false },
-                        { name: 'Dossier', value: `\`#${caseId}\``, inline: true },
-                    ),
-            ));
+            return sendSuccessToast(interaction, `Timeout appliqu? ? <@${targetUser.id}> (${durationDisplay})`, '?');
         } catch (error) {
             logger.error('Timeout command error:', error);
             return InteractionHelper.safeEditReply(interaction, payload(

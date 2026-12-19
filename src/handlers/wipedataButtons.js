@@ -2,6 +2,7 @@ import { createEmbed } from '../utils/embeds.js';
 import { InteractionHelper } from '../utils/interactionHelper.js';
 import { MessageFlags } from 'discord.js';
 import { logger } from '../utils/logger.js';
+import { sendSuccessToast } from '../utils/successToast.js';
 
 /**
  * Handle wipedata confirmation button
@@ -110,10 +111,7 @@ const wipedataConfirmHandler = {
         `Ton compte a été réinitialisé aux valeurs par défaut. Tu peux repartir de zéro !\n\n` +
         `*Toutes tes données économiques, tes niveaux, tes objets et tes données personnelles ont été supprimés.*`;
 
-      await interaction.editReply({
-        content: successMessage,
-        components: []
-      });
+      await sendSuccessToast(interaction, successMessage, '✅');
 
       logger.info(`User ${interaction.user.tag} (${userId}) wiped their data in guild ${guildId} - Deleted ${deletedCount} records`);
       if (deleteErrors.length > 0) {

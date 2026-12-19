@@ -1,9 +1,10 @@
 import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { logger } from '../../utils/logger.js';
-import { errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { errorEmbed } from '../../utils/embeds.js';
 import { brandFooter, formatNumber } from '../../ui/kit.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
 const CONTEXT = 'Message factice';
@@ -136,16 +137,8 @@ export default {
                 await webhook.delete('Message factice envoyé').catch(() => {});
             }
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`Le message a été publié dans <#${targetChannel.id}>.`, '✅ Message publié')
-                    .addFields(
-                        { name: 'Apparence', value: `<@${targetUser.id}>`, inline: true },
-                        { name: 'Salon', value: `<#${targetChannel.id}>`, inline: true },
-                        { name: 'Contenu', value: message ? `\`${formatNumber(message.length)}\` caractères` : 'Image seulement', inline: false },
-                        { name: 'Auteur de la commande', value: `<@${interaction.user.id}>`, inline: false },
-                    ),
-            ));
-        } catch (error) {
+            return sendSuccessToast(interaction, `Message publi? dans <#${targetChannel.id}>`, '?');
+                } catch (error) {
             logger.error('Error in fakemsg command:', error);
             return InteractionHelper.safeEditReply(interaction, payload(
                 errorEmbed('Impossible de publier le message factice. Vérifie la permission **Gérer les webhooks** du bot dans ce salon.'),

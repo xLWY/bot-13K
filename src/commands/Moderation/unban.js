@@ -1,9 +1,10 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
-import { errorEmbed, successEmbed } from '../../utils/embeds.js';
+import { errorEmbed } from '../../utils/embeds.js';
 import { brandFooter } from '../../ui/kit.js';
 import { logger } from '../../utils/logger.js';
 import { ModerationService } from '../../services/moderationService.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 
 const NO_MENTIONS = { parse: [], repliedUser: false };
 const CONTEXT = 'Débannissement';
@@ -61,15 +62,8 @@ export default {
                 reason,
             });
 
-            return InteractionHelper.safeEditReply(interaction, payload(
-                successEmbed(`<@${targetUser.id}> a été débanni du serveur.`, '✅ Membre débanni')
-                    .addFields(
-                        { name: 'Membre', value: `<@${targetUser.id}> • \`${targetUser.id}\``, inline: false },
-                        { name: 'Motif', value: short(reason), inline: false },
-                        { name: 'Dossier', value: `\`#${result.caseId}\``, inline: true },
-                    ),
-            ));
-        } catch (error) {
+            return sendSuccessToast(interaction, `Membre d?banni : <@${targetUser.id}> (dossier #${result.caseId})`, '?');
+                } catch (error) {
             logger.error('Unban command error:', error);
             return InteractionHelper.safeEditReply(interaction, payload(
                 errorEmbed(error?.userMessage || 'Impossible de débannir ce membre. Réessaie dans un instant.'),

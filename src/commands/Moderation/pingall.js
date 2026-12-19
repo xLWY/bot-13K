@@ -1,14 +1,15 @@
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { isBotOwner } from '../../utils/ownerIds.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 import { logger } from '../../utils/logger.js';
-import { errorEmbed, successEmbed, warningEmbed } from '../../utils/embeds.js';
+import { errorEmbed, warningEmbed } from '../../utils/embeds.js';
 import { brandFooter, discordTimestamp } from '../../ui/kit.js';
 
 const COOLDOWN_MS = 5 * 60 * 1000;
 const cooldowns = new Map();
 const NO_MENTIONS = { parse: [], repliedUser: false };
-const CONTEXT = 'Ping général';
+const CONTEXT = 'Ping g├®n├®ral';
 
 function payload(embed, ephemeral = true) {
     return {
@@ -56,7 +57,7 @@ export default {
         const isPrefix = interaction.isPrefixCommand?.() === true;
 
         if (!isBotOwner(interaction.member.id) && !interaction.member.permissions.has(PermissionFlagsBits.ManageGuild)) {
-            return notify(interaction, errorEmbed('Tu as besoin de la permission **Gérer le serveur** pour pinger tout le monde.'));
+            return notify(interaction, errorEmbed('Tu as besoin de la permission **G├®rer le serveur** pour pinger tout le monde.'));
         }
 
         const remaining = hasCooldown(interaction.user.id);
@@ -68,7 +69,7 @@ export default {
 
         const pingChannel = interaction.channel;
         if (!pingChannel) {
-            return notify(interaction, errorEmbed('Impossible d’envoyer le ping dans ce salon.'));
+            return notify(interaction, errorEmbed('Impossible dÔÇÖenvoyer le ping dans ce salon.'));
         }
 
         const mentionText = '@everyone';
@@ -92,17 +93,17 @@ export default {
 
         cooldowns.set(interaction.user.id, Date.now() + COOLDOWN_MS);
 
-        const embed = pingMessage
-            ? successEmbed(`<#${pingChannel.id}> a été mentionné.`, '✅ Ping envoyé')
-                .addFields(
-                    { name: 'Salon', value: `<#${pingChannel.id}>`, inline: true },
-                    { name: 'Prochaine utilisation', value: discordTimestamp(Date.now() + COOLDOWN_MS, 'R'), inline: true },
-                )
-            : warningEmbed('Le ping n’a pas pu être envoyé. Vérifie mes permissions dans ce salon.');
-
-        if (isPrefix) {
-            return notify(interaction, embed);
+        const msg = pingMessage
+            ? `Ping envoyé dans <#${pingChannel.id}>.`
+            : null;
+        if (!pingMessage) {
+            if (isPrefix) return notify(interaction, warningEmbed("Le ping n'a pas pu être envoyé. Vérifie mes permissions dans ce salon."));
+            return InteractionHelper.safeEditReply(interaction, payload(warningEmbed("Le ping n'a pas pu être envoyé. Vérifie mes permissions dans ce salon.")));
         }
-        return InteractionHelper.safeEditReply(interaction, payload(embed));
+        if (isPrefix) {
+            await sendSuccessToast(interaction, msg, '\uD83D\uDCE3');
+            return true;
+        }
+            await sendSuccessToast(interaction, msg, '\uD83D\uDCE3');
     },
 };
