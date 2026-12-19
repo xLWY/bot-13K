@@ -3,6 +3,7 @@ import { logger } from '../../utils/logger.js';
 import { handleInteractionError, createError, XlwyBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { createEmbed, errorEmbed, infoEmbed, successEmbed, warningEmbed } from '../../utils/embeds.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 import {
     brandFooter,
     buildNavRow,
@@ -1386,16 +1387,7 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
             });
     }
 
-    await submitted.reply({
-        embeds: [noticeEmbed(
-            'success',
-            'Le titre et la description du panneau ont été mis à jour.',
-            'Édition de panneau',
-            '✅ Panneau mis à jour',
-        )],
-        flags: MessageFlags.Ephemeral,
-        allowedMentions: MENTION_OPTIONS,
-    });
+    await sendSuccessToast(submitted, 'Le titre et la description du panneau ont été mis à jour.', '✅');
 
     const refreshedMsg = channel
         ? await channel.messages.fetch(panelData.messageId).catch(() => null)
@@ -1513,16 +1505,7 @@ async function handleAddRole(selectInteraction, rootInteraction, panelData, guil
 
         await rebuildLivePanelMessage(guild, panelData);
 
-        await roleInteraction.followUp({
-            embeds: [noticeEmbed(
-                'success',
-                `${role} a été ajouté au panneau.`,
-                'Gestion des rôles',
-                '✅ Rôle ajouté',
-            )],
-            flags: MessageFlags.Ephemeral,
-            allowedMentions: MENTION_OPTIONS,
-        });
+        await sendSuccessToast(roleInteraction, `${role} a été ajouté au panneau.`, '✅');
 
         const channel = guild.channels.cache.get(panelData.channelId);
         const discordMsg = channel
@@ -1600,16 +1583,7 @@ async function handleRemoveRole(selectInteraction, rootInteraction, panelData, p
             }
             await deleteReactionRoleMessage(client, guildId, panelData.messageId);
 
-            await removeInteraction.followUp({
-                embeds: [noticeEmbed(
-                    'success',
-                    'C’était le dernier rôle du panneau. Le panneau a été supprimé.',
-                    'Gestion des rôles',
-                    '✅ Rôle retiré',
-                )],
-                flags: MessageFlags.Ephemeral,
-                allowedMentions: MENTION_OPTIONS,
-            });
+            await sendSuccessToast(removeInteraction, 'C’était le dernier rôle du panneau. Le panneau a été supprimé.', '✅');
 
             // Remove the deleted panel from the array
             const panelIndex = panels.findIndex(p => p.messageId === panelData.messageId);
@@ -1646,16 +1620,7 @@ async function handleRemoveRole(selectInteraction, rootInteraction, panelData, p
             await client.db.set(key, panelData);
             await rebuildLivePanelMessage(guild, panelData);
 
-            await removeInteraction.followUp({
-                embeds: [noticeEmbed(
-                    'success',
-                    `${role ? `\`${role.name}\`` : `\`${roleId}\``} a été retiré du panneau.`,
-                    'Gestion des rôles',
-                    '✅ Rôle retiré',
-                )],
-                flags: MessageFlags.Ephemeral,
-                allowedMentions: MENTION_OPTIONS,
-            });
+            await sendSuccessToast(removeInteraction, `${role ? `\`${role.name}\`` : `\`${roleId}\``} a été retiré du panneau.`, '✅');
 
             const channel = guild.channels.cache.get(panelData.channelId);
             const discordMsg = channel
@@ -1749,16 +1714,7 @@ async function handleDeletePanel(btnInteraction, rootInteraction, panelData, pan
         logger.warn('Failed to log reaction role deletion:', logErr);
     }
 
-    await submitted.followUp({
-        embeds: [noticeEmbed(
-            'success',
-            `**${String(title).slice(0, 120)}** a été supprimé.`,
-            'Suppression de panneau',
-            '✅ Panneau supprimé',
-        )],
-        flags: MessageFlags.Ephemeral,
-        allowedMentions: MENTION_OPTIONS,
-    });
+    await sendSuccessToast(submitted, `**${String(title).slice(0, 120)}** a été supprimé.`, '✅');
 
     // Remove the deleted panel from the array
     const panelIndex = panels.findIndex(p => p.messageId === panelData.messageId);

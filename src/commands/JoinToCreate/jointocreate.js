@@ -3,6 +3,7 @@ import { logger } from '../../utils/logger.js';
 import { XlwyBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { createEmbed, errorEmbed, successEmbed, warningEmbed } from '../../utils/embeds.js';
+import { sendSuccessToast } from '../../utils/successToast.js';
 import { brandFooter, formatNumber, guildIconUrl } from '../../ui/kit.js';
 import {
     initializeJoinToCreate,
@@ -500,12 +501,7 @@ async function handleNameTemplateModal(interaction, triggerChannel, currentConfi
             newTemplate
         });
 
-        await modalSubmission.reply(noticePayload(
-            'success',
-            `Nouveau modèle : \`${newTemplate}\``,
-            UI_CONTEXT,
-            '✅ Modèle de nom mis à jour',
-        ));
+        await sendSuccessToast(modalSubmission, `Modèle de nom mis à jour : \`${newTemplate}\``, '✅');
 
     } catch (error) {
         if (error.code === 'INTERACTION_COLLECTOR_ERROR') {
@@ -574,12 +570,7 @@ async function handleUserLimitModal(interaction, triggerChannel, currentConfig, 
             userLimit: parseInt(userInput)
         });
 
-        await modalSubmission.reply(noticePayload(
-            'success',
-            `Nouvelle valeur : ${limitLabel(parseInt(userInput))}.`,
-            UI_CONTEXT,
-            '✅ Limite de membres mise à jour',
-        ));
+        await sendSuccessToast(modalSubmission, `Limite de membres mise à jour : ${limitLabel(parseInt(userInput))}.`, '✅');
 
     } catch (error) {
         if (error.code === 'INTERACTION_COLLECTOR_ERROR') {
@@ -648,12 +639,7 @@ async function handleBitrateModal(interaction, triggerChannel, currentConfig, cl
             bitrate: parseInt(userInput)
         });
 
-        await modalSubmission.reply(noticePayload(
-            'success',
-            `Nouvelle valeur : \`${formatNumber(parseInt(userInput))} kbps\`.`,
-            UI_CONTEXT,
-            '✅ Débit binaire mis à jour',
-        ));
+        await sendSuccessToast(modalSubmission, `Débit binaire mis à jour : \`${formatNumber(parseInt(userInput))} kbps\`.`, '✅');
 
     } catch (error) {
         if (error.code === 'INTERACTION_COLLECTOR_ERROR') {
