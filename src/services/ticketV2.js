@@ -25,13 +25,7 @@ import {
 } from '../utils/database.js';
 import { createEmbed } from '../utils/embeds.js';
 
-function safeEmoji(value, fallback = '??') {
-  const v = String(value ?? '').trim();
-  if (!v) return fallback;
-  if (v.includes('\uFFFD') || v.includes('?') || /[\x00-\x1F]/.test(v)) return fallback;
-  if (v.length > 100) return fallback;
-  return v;
-}
+import { safeEmoji } from '../utils/safeEmoji.js';
 
 import { logger } from '../utils/logger.js';
 import { getColor } from '../config/bot.js';
@@ -80,7 +74,7 @@ export function buildTypeButtons(types = []) {
             .setCustomId(`tk2_open:${type.id}`)
             .setLabel(String(type.label).slice(0, 80))
             .setStyle(ButtonStyle[type.style] || ButtonStyle.Primary)
-            .setEmoji(safeEmoji(type.emoji, '\uD83C\uDFAB')),
+            .setEmoji(safeEmoji(type.emoji, '🎫')),
         ),
       ),
     );
@@ -124,7 +118,7 @@ function buildVars({ ticketData, guild, member, type, channel, reason, extra = {
     user: userId ? `<@${userId}>` : '',
     username: member?.user?.username || ticketData?.username || 'Membre',
     type: type?.label || ticketData?.ticketTypeLabel || 'Ticket',
-    emoji: safeEmoji(type?.emoji || ticketData?.ticketTypeEmoji, '\uD83C\uDFAB'),
+    emoji: safeEmoji(type?.emoji || ticketData?.ticketTypeEmoji, '🎫'),
     reason: reason || ticketData?.reason || 'Aucun motif précisé.',
     guild: guild?.name || '',
     channel: channel ? `<#${channel.id}>` : '',
@@ -346,7 +340,7 @@ export async function claimTicketV2(client, channel, claimer) {
     ],
     components: [
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('tk2_unclaim').setLabel('Lib?rer').setStyle(ButtonStyle.Secondary).setEmoji('??'),
+        new ButtonBuilder().setCustomId('tk2_unclaim').setLabel('Libérer').setStyle(ButtonStyle.Secondary).setEmoji('↩️'),
       ),
     ],
     allowedMentions: { parse: ['users'] },
@@ -398,11 +392,11 @@ function feedbackRow(channelId) {
         .setCustomId(`tk2_feedback:${channelId}`)
         .setPlaceholder('Évalue la qualité du support…')
         .addOptions(
-          new StringSelectMenuOptionBuilder().setLabel('Excellent').setValue('5').setEmoji('??'),
-          new StringSelectMenuOptionBuilder().setLabel('Bon').setValue('4').setEmoji('??'),
-          new StringSelectMenuOptionBuilder().setLabel('Moyen').setValue('3').setEmoji('??'),
-          new StringSelectMenuOptionBuilder().setLabel('Mauvais').setValue('2').setEmoji('??'),
-          new StringSelectMenuOptionBuilder().setLabel('Tr?s mauvais').setValue('1').setEmoji('??'),
+          new StringSelectMenuOptionBuilder().setLabel('Excellent').setValue('5').setEmoji('⭐'),
+          new StringSelectMenuOptionBuilder().setLabel('Bon').setValue('4').setEmoji('👍'),
+          new StringSelectMenuOptionBuilder().setLabel('Moyen').setValue('3').setEmoji('😐'),
+          new StringSelectMenuOptionBuilder().setLabel('Mauvais').setValue('2').setEmoji('👎'),
+          new StringSelectMenuOptionBuilder().setLabel('Très mauvais').setValue('1').setEmoji('😡'),
         ),
     ),
   ];
@@ -450,8 +444,8 @@ export async function closeTicketV2(client, channel, closer, rawReason = '') {
     ],
     components: [
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('tk2_reopen').setLabel('Rouvrir').setStyle(ButtonStyle.Success).setEmoji('??'),
-        new ButtonBuilder().setCustomId('tk2_delete').setLabel('Supprimer').setStyle(ButtonStyle.Danger).setEmoji('??'),
+        new ButtonBuilder().setCustomId('tk2_reopen').setLabel('Rouvrir').setStyle(ButtonStyle.Success).setEmoji('🔓'),
+        new ButtonBuilder().setCustomId('tk2_delete').setLabel('Supprimer').setStyle(ButtonStyle.Danger).setEmoji('🗑️'),
       ),
     ],
     allowedMentions: { parse: ['users'] },

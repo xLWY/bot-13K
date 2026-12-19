@@ -7,6 +7,7 @@
  */
 import { getGuildConfig, updateGuildConfig } from './guildConfig.js';
 import { createEmbed } from '../utils/embeds.js';
+import { safeEmoji } from '../utils/safeEmoji.js';
 
 export const V2_CONFIG_KEY = 'ticketsV2';
 
@@ -163,7 +164,7 @@ function normalizeTypes(types) {
       merged.id = sanitizeId(merged.id, base.id);
       merged.label = String(merged.label || '').trim().slice(0, 80) || base.label;
       merged.description = String(merged.description || '').slice(0, 120);
-      merged.emoji = String(merged.emoji || '🎫').slice(0, 32);
+      merged.emoji = safeEmoji(merged.emoji, '🎫');
       merged.style = BUTTON_STYLES.includes(merged.style) ? merged.style : 'Primary';
       merged.categoryId = SNOWFLAKE_RE.test(String(merged.categoryId || '')) ? String(merged.categoryId) : null;
       merged.staffRoleIds = sanitizeRoles(merged.staffRoleIds);

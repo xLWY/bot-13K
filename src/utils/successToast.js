@@ -8,7 +8,7 @@ const TOAST_MS = 3000;
  * supprimée après 3 secondes. Fonce aussi bien pour une commande slash que
  * pour une commande préfixée (dont le message d'origine est supprimé).
  */
-export async function sendSuccessToast(interaction, text, emoji = '?') {
+export async function sendSuccessToast(interaction, text, emoji = '✅') {
   const content = `${emoji} ${String(text)}`.slice(0, 2000);
   const payload = {
     content,
