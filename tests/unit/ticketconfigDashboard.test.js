@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ChannelType } from 'discord.js';
 import dashboard, {
+  buildView,
   handleComponent,
   getDashboardDiagnostics,
 } from '../../src/commands/Ticket/modules/ticketconfig_dashboard.js';
+import { createDefaultV2Config } from '../../src/services/ticketConfigV2.js';
 
 function makeFixture() {
   const guild = {
@@ -100,4 +103,26 @@ test('le routeur global /ticketconfig accusé et rend chaque bouton, menu et mod
   await handleComponent(component('tk2_cfg_sel_panel', ['444444444444444444']), client);
   assert.equal(getDashboardDiagnostics().errors, errorsBefore);
   assert.ok(getDashboardDiagnostics().handled > before.handled);
+});
+
+test('les sélecteurs de catégorie n’autorisent que GuildCategory', () => {
+  const cfg = createDefaultV2Config();
+  const guild = { name: '13K', emojis: { cache: new Map() } };
+  const categoryIds = new Set(['tk2_cfg_sel_cat', 'tk2_cfg_sel_closedcat', 'tk2_cfg_sel_type_cat']);
+
+  for (const view of ['place', 'type']) {
+    const rows = buildView(view, cfg, guild, cfg.types[0].id, false)
+      .components.map((r) => r.toJSON());
+    const selects = rows.flatMap((r) => r.components).filter((c) => c.type === 8);
+    assert.ok(selects.length > 0);
+    for (const select of selects) {
+      assert.ok(
+        Array.isArray(select.channel_types) && select.channel_types.every((t) => t === ChannelType.GuildCategory),
+        `le sélecteur ${select.custom_id} doit limiter aux catégories`,
+      );
+      if (categoryIds.has(select.custom_id)) {
+        assert.deepEqual(select.channel_types, [ChannelType.GuildCategory]);
+      }
+    }
+  }
 });

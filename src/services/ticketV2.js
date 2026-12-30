@@ -132,10 +132,16 @@ function buildVars({ ticketData, guild, member, type, channel, reason, extra = {
 
 async function resolveCategory(guild, categoryId) {
   if (categoryId) {
-    return (
+    const channel =
       guild.channels.cache.get(categoryId) ||
-      (await guild.channels.fetch(categoryId).catch(() => null))
-    );
+      (await guild.channels.fetch(categoryId).catch(() => null));
+    // Discord refuse `parent_id` si le salon n'est pas une catégorie (50035).
+    // Une config enregistrée avant la correction peut contenir un salon texte :
+    // on l'ignore plutôt que de faire échouer la création du ticket.
+    if (channel?.type === ChannelType.GuildCategory) return channel;
+    if (channel) {
+      logger.warn(`[ticket-v2] categoryId ${categoryId} n'est pas une catégorie (type ${channel.type}), fallback auto`);
+    }
   }
   const existing = guild.channels.cache.find(
     (channel) => channel.type === ChannelType.GuildCategory && /ticket/i.test(channel.name),

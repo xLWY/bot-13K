@@ -87,6 +87,13 @@ function channelSelect(id, placeholder) {
     .addChannelTypes([ChannelType.GuildText]);
 }
 
+function categorySelect(id, placeholder) {
+  return new ChannelSelectMenuBuilder()
+    .setCustomId(id)
+    .setPlaceholder(placeholder)
+    .addChannelTypes([ChannelType.GuildCategory]);
+}
+
 function roleSelect(id, placeholder) {
   return new RoleSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder);
 }
@@ -230,7 +237,7 @@ export function buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel
           btn('tk2_cfg_modal:type_extra', 'Embed : image / auteur / champs', ButtonStyle.Primary, '🖼️'),
         ),
         row(
-          channelSelect('tk2_cfg_sel_type_cat', 'Catégorie pour ce type (optionnel)'),
+          categorySelect('tk2_cfg_sel_type_cat', 'Catégorie pour ce type (optionnel)'),
         ),
         row(
           roleSelect('tk2_cfg_sel_type_staff', 'Rôles staff pour ce type (optionnel)'),
@@ -255,8 +262,8 @@ export function buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel
         ),
       ],
       components: [
-        row(channelSelect('tk2_cfg_sel_cat', 'Catégorie des tickets ouverts')),
-        row(channelSelect('tk2_cfg_sel_closedcat', 'Catégorie des tickets fermés')),
+        row(categorySelect('tk2_cfg_sel_cat', 'Catégorie des tickets ouverts')),
+        row(categorySelect('tk2_cfg_sel_closedcat', 'Catégorie des tickets fermés')),
         row(roleSelect('tk2_cfg_sel_staff', 'Rôles staff (multiple)')),
         ...navRows('place'),
       ],
@@ -787,15 +794,29 @@ async function applyModalSubmit(interaction, session, customId) {
 
 const CHANNEL_TARGETS = {
   tk2_cfg_sel_panel: (session, interaction, channelId, channel) => {
+    if (channel.type !== ChannelType.GuildText) return { ok: false, error: 'Choisis un salon textuel pour le panneau.' };
     session.cfg.panelChannelId = channelId;
     session.awaitingPanelChannel = false;
     return sendPanel(session, interaction, channel);
   },
-  tk2_cfg_sel_cat: (session, _i, channelId) => { session.cfg.categoryId = channelId; },
-  tk2_cfg_sel_closedcat: (session, _i, channelId) => { session.cfg.closedCategoryId = channelId; },
-  tk2_cfg_sel_logs: (session, _i, channelId) => { session.cfg.logs.channelId = channelId; },
-  tk2_cfg_sel_transcript: (session, _i, channelId) => { session.cfg.logs.transcriptChannelId = channelId; },
-  tk2_cfg_sel_type_cat: (session, _i, channelId) => {
+  tk2_cfg_sel_cat: (session, _i, channelId, channel) => {
+    if (channel.type !== ChannelType.GuildCategory) return { ok: false, error: 'Choisis une catégorie (pas un salon).' };
+    session.cfg.categoryId = channelId;
+  },
+  tk2_cfg_sel_closedcat: (session, _i, channelId, channel) => {
+    if (channel.type !== ChannelType.GuildCategory) return { ok: false, error: 'Choisis une catégorie (pas un salon).' };
+    session.cfg.closedCategoryId = channelId;
+  },
+  tk2_cfg_sel_logs: (session, _i, channelId, channel) => {
+    if (channel.type !== ChannelType.GuildText) return { ok: false, error: 'Choisis un salon textuel pour les logs.' };
+    session.cfg.logs.channelId = channelId;
+  },
+  tk2_cfg_sel_transcript: (session, _i, channelId, channel) => {
+    if (channel.type !== ChannelType.GuildText) return { ok: false, error: 'Choisis un salon textuel pour les transcripts.' };
+    session.cfg.logs.transcriptChannelId = channelId;
+  },
+  tk2_cfg_sel_type_cat: (session, _i, channelId, channel) => {
+    if (channel.type !== ChannelType.GuildCategory) return { ok: false, error: 'Choisis une catégorie (pas un salon).' };
     const type = session.cfg.types.find((t) => t.id === session.selectedTypeId);
     if (type) type.categoryId = channelId;
   },
