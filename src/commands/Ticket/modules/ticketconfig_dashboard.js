@@ -410,7 +410,53 @@ export function buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel
   };
 }
 
-// ─── Modales ──────────────────────────────────────────────────────────────────
+// ─── Sessions & modales ────────────────────────────────────────────────────────
+
+const SESSION_TTL_MS = 30 * 60_000;
+const sessions = new Map();
+const diagnostics = { received: 0, handled: 0, errors: 0, recent: [] };
+
+function recordDiagnostic(entry) {
+  diagnostics.recent.push({ at: new Date().toISOString(), ...entry });
+  if (diagnostics.recent.length > 25) diagnostics.recent.shift();
+}
+
+export function getDashboardDiagnostics() {
+  return {
+    activeSessions: sessions.size,
+    received: diagnostics.received,
+    handled: diagnostics.handled,
+    errors: diagnostics.errors,
+    recent: diagnostics.recent.slice(-12),
+  };
+}
+
+function sessionKey(interaction) {
+  const guildId = interaction.guildId || interaction.guild?.id || 'dm';
+  return `${guildId}:${interaction.user?.id}:${interaction.channelId}`;
+}
+
+async function getSession(interaction, client) {
+  const key = sessionKey(interaction);
+  let session = sessions.get(key);
+  if (session && Date.now() - session.updatedAt > SESSION_TTL_MS) {
+    sessions.delete(key);
+    session = null;
+  }
+  if (!session) {
+    const cfg = await getV2Config(client, interaction.guildId);
+    session = {
+      cfg,
+      view: 'home',
+      selectedTypeId: cfg.types[0]?.id || null,
+      awaitingPanelChannel: false,
+      updatedAt: Date.now(),
+    };
+    sessions.set(key, session);
+  }
+  session.updatedAt = Date.now();
+  return session;
+}
 
 function input(id, label, value = '', options = {}) {
   return {
@@ -424,7 +470,7 @@ function input(id, label, value = '', options = {}) {
   };
 }
 
-async function askModal(i, customId, title, inputs) {
+async function showModal(interaction, customId, title, inputs) {
   const modal = new ModalBuilder().setCustomId(customId).setTitle(title.slice(0, 45));
   modal.addComponents(
     ...inputs.map((cfg) =>
@@ -440,487 +486,462 @@ async function askModal(i, customId, title, inputs) {
       ),
     ),
   );
-  await i.showModal(modal);
+  await interaction.showModal(modal);
+}
 
-  const submitted = await i.awaitModalSubmit({
-    filter: (m) => m.customId === customId && m.user.id === i.user.id,
-    time: 180_000,
-  }).catch(() => null);
-  if (!submitted) return null;
-
-  await submitted.deferUpdate().catch(() => {});
+function readValues(interaction, keys) {
   const values = {};
-  for (const cfg of inputs) {
-    values[cfg.id] = submitted.fields.getTextInputValue(cfg.id) ?? '';
+  for (const key of keys) {
+    try {
+      values[key] = interaction.fields?.getTextInputValue(key) ?? '';
+    } catch {
+      values[key] = '';
+    }
   }
-  values.__interaction = submitted;
   return values;
+}
+
+async function notice(interaction, message) {
+  const payload = {
+    content: message,
+    flags: MessageFlags.Ephemeral,
+    allowedMentions: { parse: [] },
+  };
+  try {
+    await interaction.followUp(payload);
+  } catch (error) {
+    logger.debug('[ticketconfig] followUp impossible:', error.message);
+  }
+}
+
+function guildOf(interaction) {
+  return interaction.guild || { name: 'Serveur', emojis: { cache: new Map() } };
+}
+
+async function render(session, interaction) {
+  const payload = buildView(
+    session.view,
+    session.cfg,
+    guildOf(interaction),
+    session.selectedTypeId,
+    session.awaitingPanelChannel,
+  );
+  const ok = await InteractionHelper.safeEditReply(interaction, {
+    ...payload,
+    allowedMentions: { parse: [] },
+  });
+  if (!ok) {
+    diagnostics.errors++;
+    recordDiagnostic({ customId: interaction.customId, status: 'render_failed', view: session.view, rows: payload.components?.length });
+    logger.error(`[ticketconfig] rendu de la vue "${session.view}" refusé par Discord`);
+    await notice(
+      interaction,
+      '⚠️ Discord a refusé l’affichage de cette vue. Vérifie que les emojis du serveur existent bien ici, puis réessaie.',
+    );
+  }
+}
+
+async function persist(session, interaction) {
+  session.cfg = await saveV2Config(interaction.client, interaction.guildId, session.cfg);
+  await render(session, interaction);
+}
+
+async function sendPanel(session, interaction, channel) {
+  const guild = guildOf(interaction);
+  const payload = buildPanelPayload({ ...session.cfg, __guildName: guild.name }, guild);
+  let message = null;
+  if (session.cfg.panelMessageId) {
+    message = await channel.messages.fetch(session.cfg.panelMessageId).catch(() => null);
+  }
+  if (message) {
+    const editResult = await message.edit(payload).catch((error) => error);
+    if (editResult instanceof Error) {
+      logger.warn('[ticketconfig] édition du panneau impossible, nouvel envoi:', editResult.message);
+      message = null;
+    }
+  }
+  if (!message) {
+    const sendResult = await channel.send(payload).catch((error) => error);
+    if (sendResult instanceof Error) {
+      logger.error('[ticketconfig] envoi du panneau impossible:', sendResult);
+      return {
+        ok: false,
+        error: sendResult.code === 50035
+          ? 'Discord refuse un composant du panneau (emoji du serveur introuvable ou libellé invalide). Utilise un emoji présent sur ce serveur ou un emoji Unicode.'
+          : 'Impossible d’envoyer le panneau dans ce salon (vérifie mes permissions d’écriture).',
+      };
+    }
+    message = sendResult;
+  }
+  session.cfg.panelChannelId = channel.id;
+  session.cfg.panelMessageId = message.id;
+  return { ok: true };
+}
+
+function modalFieldsFor(session, key) {
+  const cfg = session.cfg;
+  const type = cfg.types.find((t) => t.id === session.selectedTypeId) || cfg.types[0];
+
+  switch (key) {
+    case 'panel_text':
+      return ['Texte du panneau', null, cfg, [
+        input('text', 'Texte affiché', cfg.panelText, { style: TextInputStyle.Paragraph, max: 1800 }),
+      ]];
+    case 'panel_main':
+    case 'type_embed': {
+      const target = key === 'panel_main' ? cfg.panelEmbed : type?.openEmbed;
+      if (!target) return null;
+      return ['Embed — principal', null, target, [
+        input('title', 'Titre', target.title, { max: 256 }),
+        input('description', 'Description', target.description, { style: TextInputStyle.Paragraph, max: 4000 }),
+        input('color', 'Couleur (#HEX ou nom)', target.color, { max: 40 }),
+        input('footer', 'Pied de page', target.footer, { max: 200 }),
+        input('image', 'URL de l’image', target.image, { required: false, max: 400 }),
+      ]];
+    }
+    case 'panel_extra':
+    case 'type_extra': {
+      const target = key === 'panel_extra' ? cfg.panelEmbed : type?.openEmbed;
+      if (!target) return null;
+      return ['Embed — avancé', null, target, [
+        input('thumbnail', 'URL miniature', target.thumbnail, { required: false, max: 400 }),
+        input('authorName', 'Nom auteur', target.authorName, { required: false, max: 200 }),
+        input('authorIcon', 'URL icône auteur', target.authorIcon, { required: false, max: 400 }),
+        input('fields', 'Champs : Nom::Valeur::true (1/ligne)', serializeFields(target.fields), {
+          style: TextInputStyle.Paragraph, required: false, max: 4000,
+        }),
+      ]];
+    }
+    case 'type_main':
+      if (!type) return null;
+      return ['Modifier le type', null, type, [
+        input('label', 'Nom affiché', type.label, { max: 80 }),
+        input('emoji', 'Emoji', type.emoji, { max: 64, placeholder: '🎫 ou <:nom:id>' }),
+        input('description', 'Description', type.description, { max: 120 }),
+        input('style', 'Style (Primary/Secondary/Success/Danger)', type.style, { max: 20 }),
+      ]];
+    case 'type_text':
+      if (!type) return null;
+      return ['Texte d’ouverture', null, type, [
+        input('text', 'Texte ({user} {type} {number} …)', type.openText, {
+          style: TextInputStyle.Paragraph, max: 1800,
+        }),
+      ]];
+    case 'msg_ping':
+      return ['Ping d’ouverture', null, cfg.messages, [
+        input('text', 'Texte supplémentaire', cfg.messages.openingPing, { max: 300 }),
+      ]];
+    case 'msg_dm':
+      return ['DM de fermeture', null, cfg.messages, [
+        input('text', 'Message', cfg.messages.closeDm, { style: TextInputStyle.Paragraph, max: 1800 }),
+      ]];
+    case 'msg_feedback':
+      return ['Feedback', null, cfg.messages, [
+        input('prompt', 'Question', cfg.messages.feedbackPrompt, { max: 120 }),
+        input('thanks', 'Remerciement', cfg.messages.feedbackThanks, { max: 300 }),
+      ]];
+    case 'msg_reason':
+      return ['Motif par défaut', null, cfg, [
+        input('text', 'Motif', cfg.closeReasonDefault, { max: 200 }),
+      ]];
+    case 'beh_max':
+      return ['Limite de tickets', null, cfg, [
+        input('value', 'Nombre (1-25)', String(cfg.maxTicketsPerUser), { max: 5 }),
+      ]];
+    case 'beh_delay':
+      return ['Délai de suppression', null, cfg, [
+        input('value', 'Secondes (0-60)', String(cfg.deleteDelaySeconds), { max: 5 }),
+      ]];
+    case 'beh_auto':
+      return ['Auto-fermeture', null, cfg, [
+        input('value', 'Heures (0 = désactivé)', String(cfg.autoCloseHours), { max: 6 }),
+      ]];
+    default:
+      return null;
+  }
+}
+
+async function applyModalSubmit(interaction, session, customId) {
+  const cfg = session.cfg;
+  const type = cfg.types.find((t) => t.id === session.selectedTypeId) || cfg.types[0];
+
+  if (customId === 'tk2_cfg_modal_reset') {
+    const v = readValues(interaction, ['confirm']);
+    if (v.confirm.trim().toUpperCase() !== 'RESET') {
+      return notice(interaction, 'Réinitialisation annulée.');
+    }
+    session.cfg = await resetV2Config(interaction.client, interaction.guildId);
+    session.view = 'home';
+    session.selectedTypeId = session.cfg.types[0]?.id || null;
+    session.awaitingPanelChannel = false;
+    return render(session, interaction);
+  }
+
+  if (customId === 'tk2_cfg_modal_type_add') {
+    const v = readValues(interaction, ['id', 'emoji', 'label', 'description', 'style']);
+    const emoji = v.emoji.trim()
+      ? safeComponentEmoji(v.emoji, guildOf(interaction), null)
+      : '🎫';
+    if (!emoji) {
+      return notice(
+        interaction,
+        'Emoji invalide ou introuvable sur ce serveur : utilise un emoji Unicode ou un emoji du serveur `<:nom:id>` présent ici.',
+      );
+    }
+    const newType = createDefaultType(v.id, {
+      emoji,
+      label: v.label || 'Nouveau ticket',
+      description: v.description || '',
+      style: parseStyle(v.style),
+    });
+    if (cfg.types.some((t) => t.id === newType.id)) {
+      return notice(interaction, 'Cet identifiant existe déjà.');
+    }
+    cfg.types.push(newType);
+    session.selectedTypeId = newType.id;
+    session.view = 'type';
+    return persist(session, interaction);
+  }
+
+  if (!customId.startsWith('tk2_cfg_modal:')) return;
+  const key = customId.split(':')[1];
+  const field = modalFieldsFor(session, key);
+  if (!field) return;
+  const [, , target, inputs] = field;
+  const v = readValues(interaction, inputs.map((f) => f.id));
+
+  switch (key) {
+    case 'panel_text':
+      cfg.panelText = v.text;
+      break;
+    case 'type_text':
+      if (type) type.openText = v.text;
+      break;
+    case 'msg_ping':
+      cfg.messages.openingPing = v.text;
+      break;
+    case 'msg_dm':
+      cfg.messages.closeDm = v.text;
+      break;
+    case 'msg_reason':
+      cfg.closeReasonDefault = v.text;
+      break;
+    case 'beh_max': {
+      const n = Number(v.value);
+      if (!Number.isInteger(n) || n < 1 || n > 25) return notice(interaction, 'Nombre invalide (1-25).');
+      cfg.maxTicketsPerUser = n;
+      break;
+    }
+    case 'beh_delay': {
+      const n = Number(v.value);
+      if (!Number.isInteger(n) || n < 0 || n > 60) return notice(interaction, 'Délai invalide (0-60).');
+      cfg.deleteDelaySeconds = n;
+      break;
+    }
+    case 'beh_auto': {
+      const n = Number(v.value);
+      if (!Number.isInteger(n) || n < 0 || n > 720) return notice(interaction, 'Valeur invalide (0-720).');
+      cfg.autoCloseHours = n;
+      break;
+    }
+    case 'panel_main':
+    case 'type_embed':
+      target.title = v.title;
+      target.description = v.description;
+      target.color = v.color || 'info';
+      target.footer = v.footer;
+      target.image = v.image;
+      break;
+    case 'panel_extra':
+    case 'type_extra':
+      target.thumbnail = v.thumbnail;
+      target.authorName = v.authorName;
+      target.authorIcon = v.authorIcon;
+      target.fields = parseFieldsInput(v.fields);
+      break;
+    case 'type_main': {
+      if (!type) return;
+      const emoji = v.emoji.trim() ? safeComponentEmoji(v.emoji, guildOf(interaction), null) : type.emoji;
+      if (!emoji) {
+        return notice(
+          interaction,
+          'Emoji invalide ou introuvable sur ce serveur : utilise un emoji Unicode ou un emoji du serveur `<:nom:id>` présent ici.',
+        );
+      }
+      type.label = v.label || type.label;
+      type.emoji = emoji;
+      type.description = v.description;
+      type.style = parseStyle(v.style, type.style);
+      break;
+    }
+    case 'msg_feedback':
+      cfg.messages.feedbackPrompt = v.prompt;
+      cfg.messages.feedbackThanks = v.thanks;
+      break;
+    default:
+      return;
+  }
+
+  return persist(session, interaction);
+}
+
+const CHANNEL_TARGETS = {
+  tk2_cfg_sel_panel: (session, interaction, channelId, channel) => {
+    session.cfg.panelChannelId = channelId;
+    session.awaitingPanelChannel = false;
+    return sendPanel(session, interaction, channel);
+  },
+  tk2_cfg_sel_cat: (session, _i, channelId) => { session.cfg.categoryId = channelId; },
+  tk2_cfg_sel_closedcat: (session, _i, channelId) => { session.cfg.closedCategoryId = channelId; },
+  tk2_cfg_sel_logs: (session, _i, channelId) => { session.cfg.logs.channelId = channelId; },
+  tk2_cfg_sel_transcript: (session, _i, channelId) => { session.cfg.logs.transcriptChannelId = channelId; },
+  tk2_cfg_sel_type_cat: (session, _i, channelId) => {
+    const type = session.cfg.types.find((t) => t.id === session.selectedTypeId);
+    if (type) type.categoryId = channelId;
+  },
+};
+
+// ─── Routeur global des interactions tk2_cfg_* ────────────────────────────────
+
+export async function handleComponent(interaction, client) {
+  const id = interaction.customId;
+  diagnostics.received++;
+  recordDiagnostic({ customId: id, status: 'received' });
+
+  try {
+    // Boutons qui ouvrent une modale : ne pas defer, showModal uniquement.
+    if (id === 'tk2_cfg_type_add') {
+      return await showModal(interaction, 'tk2_cfg_modal_type_add', 'Ajouter un type', [
+        input('id', 'Identifiant (lettres/chiffres)', 'nouveau', { max: 32 }),
+        input('emoji', 'Emoji', '🎫', { max: 64, placeholder: '🎫 ou <:nom:id>' }),
+        input('label', 'Nom affiché', 'Nouveau ticket', { max: 80 }),
+        input('description', 'Description courte', '', { max: 120 }),
+        input('style', 'Style (Primary/Secondary/Success/Danger)', 'Primary', { max: 20 }),
+      ]);
+    }
+    if (id === 'tk2_cfg_reset') {
+      return await showModal(interaction, 'tk2_cfg_modal_reset', 'Réinitialiser', [
+        input('confirm', 'Écris RESET pour confirmer', '', { placeholder: 'RESET' }),
+      ]);
+    }
+    if (
+      (id.startsWith('tk2_cfg_modal:') || id === 'tk2_cfg_modal_type_add' || id === 'tk2_cfg_modal_reset') &&
+      interaction.isModalSubmit?.()
+    ) {
+      const session = await getSession(interaction, client);
+      await interaction.deferUpdate().catch(() => {});
+      await applyModalSubmit(interaction, session, id);
+      diagnostics.handled++;
+      recordDiagnostic({ customId: id, status: 'handled', view: session.view });
+      return;
+    }
+
+    const session = await getSession(interaction, client);
+    const cfg = session.cfg;
+
+    if (id === 'tk2_cfg_close') {
+      await interaction.deferUpdate().catch(() => {});
+      sessions.delete(sessionKey(interaction));
+      await interaction.deleteReply().catch(() => {});
+      diagnostics.handled++;
+      return;
+    }
+
+    // Les boutons de modale (hors soumission) ouvrent le formulaire.
+    if (id.startsWith('tk2_cfg_modal:')) {
+      const field = modalFieldsFor(session, id.split(':')[1]);
+      if (!field) return;
+      const [title, , , inputs] = field;
+      return await showModal(interaction, id, title, inputs);
+    }
+
+    // Tout le reste est accusé immédiatement puis rendu.
+    await interaction.deferUpdate().catch(() => {});
+    let mutated = false;
+
+    if (id.startsWith('tk2_cfg_v:')) {
+      session.view = id.split(':')[1];
+      session.awaitingPanelChannel = false;
+    } else if (id === 'tk2_cfg_home') {
+      session.view = 'home';
+      session.awaitingPanelChannel = false;
+    } else if (id === 'tk2_cfg_send') {
+      session.awaitingPanelChannel = true;
+      session.view = 'home';
+    } else if (id === 'tk2_cfg_preview') {
+      const payload = buildPanelPayload({ ...cfg, __guildName: guildOf(interaction).name }, guildOf(interaction));
+      await interaction.followUp({
+        ...payload,
+        content: `👁️ **Aperçu du panneau** (${cfg.panelMode})\n${payload.content || ''}`.slice(0, 2000),
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] },
+      }).catch(() => {});
+      diagnostics.handled++;
+      return;
+    } else if (id === 'tk2_cfg_toggle') { cfg.enabled = !cfg.enabled; mutated = true; }
+    else if (id === 'tk2_cfg_toggle_dm') { cfg.messages.closeDmEnabled = !cfg.messages.closeDmEnabled; mutated = true; }
+    else if (id === 'tk2_cfg_toggle_feedback') { cfg.messages.feedbackEnabled = !cfg.messages.feedbackEnabled; mutated = true; }
+    else if (id === 'tk2_cfg_toggle_logs') { cfg.logs.enabled = !cfg.logs.enabled; mutated = true; }
+    else if (id === 'tk2_cfg_toggle_mention') { cfg.logs.mentionStaff = !cfg.logs.mentionStaff; mutated = true; }
+    else if (id === 'tk2_cfg_toggle_transcript') { cfg.logs.transcriptEnabled = !cfg.logs.transcriptEnabled; mutated = true; }
+    else if (id === 'tk2_cfg_toggle_onclose') { cfg.logs.transcriptOnClose = !cfg.logs.transcriptOnClose; mutated = true; }
+    else if (id === 'tk2_cfg_toggle_reasonmodal') { cfg.closeReasonModal = !cfg.closeReasonModal; mutated = true; }
+    else if (id === 'tk2_cfg_mode_embed') { cfg.panelMode = 'embed'; mutated = true; }
+    else if (id === 'tk2_cfg_mode_text') { cfg.panelMode = 'text'; mutated = true; }
+    else if (id === 'tk2_cfg_type_ping' || id === 'tk2_cfg_type_ask' || id === 'tk2_cfg_type_openmode') {
+      const type = cfg.types.find((t) => t.id === session.selectedTypeId);
+      if (!type) return;
+      if (id === 'tk2_cfg_type_ping') type.ping = !type.ping;
+      if (id === 'tk2_cfg_type_ask') type.askReason = !type.askReason;
+      if (id === 'tk2_cfg_type_openmode') type.openMode = type.openMode === 'embed' ? 'text' : 'embed';
+      mutated = true;
+    } else if (id === 'tk2_cfg_sel_type') {
+      session.selectedTypeId = interaction.values?.[0] || session.selectedTypeId;
+      session.view = 'type';
+    } else if (id === 'tk2_cfg_sel_del_type') {
+      const value = interaction.values?.[0];
+      cfg.types = cfg.types.filter((t) => t.id !== value);
+      session.selectedTypeId = cfg.types[0]?.id || null;
+      mutated = true;
+    } else if (CHANNEL_TARGETS[id]) {
+      const channelId = interaction.values?.[0];
+      const channel = await guildOf(interaction).channels?.fetch(channelId).catch(() => null);
+      if (!channel) return notice(interaction, 'Salon introuvable.');
+      const result = await CHANNEL_TARGETS[id](session, interaction, channelId, channel);
+      if (result?.ok === false) return notice(interaction, `⚠️ ${result.error}`);
+      mutated = true;
+    } else if (id === 'tk2_cfg_sel_staff' || id === 'tk2_cfg_sel_type_staff') {
+      const roleIds = (interaction.values || []).filter((value) => /^\d{15,20}$/.test(value));
+      if (id === 'tk2_cfg_sel_staff') cfg.staffRoleIds = roleIds;
+      else {
+        const type = cfg.types.find((t) => t.id === session.selectedTypeId);
+        if (type) type.staffRoleIds = roleIds;
+      }
+      mutated = true;
+    } else {
+      logger.warn(`[ticketconfig] action inconnue: ${id}`);
+      return;
+    }
+
+    if (mutated) await persist(session, interaction);
+    else await render(session, interaction);
+    diagnostics.handled++;
+    recordDiagnostic({ customId: id, status: 'handled', view: session.view });
+  } catch (error) {
+    if (error.code === 40060 || error.code === 10062) return;
+    diagnostics.errors++;
+    recordDiagnostic({ customId: id, status: 'error', error: error.message });
+    logger.error('[ticketconfig] erreur:', error);
+    await notice(interaction, 'Une erreur est survenue. Réessaie.');
+  }
 }
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
 export default {
   async execute(interaction, client) {
-    const guildId = interaction.guildId;
-    const guild = interaction.guild;
-
     await InteractionHelper.safeDeferOrUpdate(interaction, { flags: MessageFlags.Ephemeral });
-
-    let cfg = await getV2Config(client, guildId);
-    let view = 'home';
-    let selectedTypeId = cfg.types[0]?.id || null;
-    let awaitingPanelChannel = false;
-    let lastInteraction = interaction;
-
-    const replyMessage = await interaction.fetchReply().catch(() => null);
-    const replyMessageId = replyMessage?.id;
-
-    function formatPanelError(error) {
-      if (error?.code === 50035) {
-        return 'Discord refuse un composant du panneau (emoji du serveur introuvable ou libellé invalide). Utilise un emoji présent sur ce serveur ou un emoji Unicode.';
-      }
-      return 'Impossible d’envoyer le panneau dans ce salon (vérifie mes permissions d’écriture).';
-    }
-
-    async function notice(i, message) {
-      const target = i || lastInteraction;
-      const options = {
-        content: message,
-        flags: MessageFlags.Ephemeral,
-        allowedMentions: { parse: [] },
-      };
-      try {
-        if (target?.followUp) {
-          await target.followUp(options);
-          return;
-        }
-      } catch (error) {
-        logger.debug('[ticketconfig] followUp impossible:', error.message);
-      }
-      await InteractionHelper.safeReply(target, options).catch(() => {});
-    }
-
-    async function render() {
-      const payload = buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel);
-      if (payload.components.length > 5) {
-        logger.error(`[ticketconfig] vue "${view}" dépasse la limite Discord de 5 rangées (${payload.components.length})`);
-      }
-      const ok = await InteractionHelper.safeEditReply(interaction, {
-        ...payload,
-        allowedMentions: { parse: [] },
-      });
-      if (!ok) {
-        logger.error(`[ticketconfig] rendu de la vue "${view}" refusé par Discord`);
-        await notice(
-          lastInteraction,
-          '⚠️ Discord a refusé l’affichage de cette vue. Vérifie que les emojis du serveur existent bien sur ce serveur, puis réessaie.',
-        );
-      }
-    }
-
-    async function persist() {
-      cfg = await saveV2Config(client, guildId, cfg);
-      await render();
-    }
-
-    async function sendPanel(channel) {
-      const payload = buildPanelPayload({ ...cfg, __guildName: guild.name }, guild);
-      let message = null;
-      if (cfg.panelMessageId) {
-        message = await channel.messages.fetch(cfg.panelMessageId).catch(() => null);
-      }
-      if (message) {
-        const editResult = await message.edit(payload).catch((error) => error);
-        if (editResult instanceof Error) {
-          logger.warn('[ticketconfig] édition du panneau impossible, nouvel envoi:', editResult.message);
-          message = null;
-        }
-      }
-      if (!message) {
-        const sendResult = await channel.send(payload).catch((error) => error);
-        if (sendResult instanceof Error) {
-          logger.error('[ticketconfig] envoi du panneau impossible:', sendResult);
-          return { ok: false, error: formatPanelError(sendResult) };
-        }
-        message = sendResult;
-      }
-      cfg.panelChannelId = channel.id;
-      cfg.panelMessageId = message.id;
-      return { ok: true };
-    }
-
-    InteractionHelper.armDashboardSession(interaction);
-    await render();
-
-    const collector = interaction.channel.createMessageComponentCollector({
-      filter: (i) =>
-        i.user.id === interaction.user.id &&
-        (!replyMessageId || i.message.id === replyMessageId),
-      time: SESSION_MS,
-    });
-
-    collector.on('collect', async (i) => {
-      InteractionHelper.armDashboardSession(interaction);
-      lastInteraction = i;
-      try {
-        const id = i.customId;
-
-        // Discord exige une réponse en moins de 3 s. Les boutons qui ouvrent
-        // une modale sont déjà accusés par showModal() : ne pas les defer.
-        const opensModal =
-          id.startsWith('tk2_cfg_modal:') ||
-          id === 'tk2_cfg_reset' ||
-          id === 'tk2_cfg_type_add';
-        if (!opensModal) await i.deferUpdate().catch(() => {});
-
-        // Navigation
-        if (id.startsWith('tk2_cfg_v:')) {
-          view = id.split(':')[1];
-          awaitingPanelChannel = false;
-          return render();
-        }
-        if (id === 'tk2_cfg_home') {
-          view = 'home';
-          awaitingPanelChannel = false;
-          return render();
-        }
-        if (id === 'tk2_cfg_close') {
-          return interaction.deleteReply().catch(() => {});
-        }
-
-        // Envoi du panneau
-        if (id === 'tk2_cfg_send') {
-          awaitingPanelChannel = true;
-          view = 'home';
-          return render();
-        }
-
-        // Aperçu
-        if (id === 'tk2_cfg_preview') {
-          const payload = buildPanelPayload({ ...cfg, __guildName: guild.name }, guild);
-          await i.followUp({
-            ...payload,
-            content: `👁️ **Aperçu du panneau** (${cfg.panelMode})\n${payload.content || ''}`.slice(0, 2000),
-            flags: MessageFlags.Ephemeral,
-            allowedMentions: { parse: [] },
-          }).catch(() => {});
-          return;
-        }
-
-        // Reset
-        if (id === 'tk2_cfg_reset') {
-          const values = await askModal(i, 'tk2_cfg_modal_reset', 'Réinitialiser', [
-            input('confirm', 'Écris RESET pour confirmer', '', { placeholder: 'RESET' }),
-          ]);
-          if (!values) return;
-          if (values.confirm.trim().toUpperCase() !== 'RESET') {
-            return notice(values.__interaction, 'Réinitialisation annulée.');
-          }
-          cfg = await resetV2Config(client, guildId);
-          view = 'home';
-          selectedTypeId = cfg.types[0]?.id || null;
-          return render();
-        }
-
-        // Toggles généraux
-        if (id === 'tk2_cfg_toggle') {
-          cfg.enabled = !cfg.enabled;
-          return persist();
-        }
-        if (id === 'tk2_cfg_toggle_dm') {
-          cfg.messages.closeDmEnabled = !cfg.messages.closeDmEnabled;
-          return persist();
-        }
-        if (id === 'tk2_cfg_toggle_feedback') {
-          cfg.messages.feedbackEnabled = !cfg.messages.feedbackEnabled;
-          return persist();
-        }
-        if (id === 'tk2_cfg_toggle_logs') {
-          cfg.logs.enabled = !cfg.logs.enabled;
-          return persist();
-        }
-        if (id === 'tk2_cfg_toggle_mention') {
-          cfg.logs.mentionStaff = !cfg.logs.mentionStaff;
-          return persist();
-        }
-        if (id === 'tk2_cfg_toggle_transcript') {
-          cfg.logs.transcriptEnabled = !cfg.logs.transcriptEnabled;
-          return persist();
-        }
-        if (id === 'tk2_cfg_toggle_onclose') {
-          cfg.logs.transcriptOnClose = !cfg.logs.transcriptOnClose;
-          return persist();
-        }
-        if (id === 'tk2_cfg_toggle_reasonmodal') {
-          cfg.closeReasonModal = !cfg.closeReasonModal;
-          return persist();
-        }
-        if (id === 'tk2_cfg_mode_embed') {
-          cfg.panelMode = 'embed';
-          return persist();
-        }
-        if (id === 'tk2_cfg_mode_text') {
-          cfg.panelMode = 'text';
-          return persist();
-        }
-
-        // Type : toggles
-        if (id === 'tk2_cfg_type_add') {
-          const values = await askModal(i, 'tk2_cfg_modal_type_add', 'Ajouter un type', [
-            input('id', 'Identifiant (lettres/chiffres)', 'nouveau', { max: 32 }),
-            input('emoji', 'Emoji', '🎫', { max: 64, placeholder: '🎫 ou <:nom:id>' }),
-            input('label', 'Nom affiché', 'Nouveau ticket', { max: 80 }),
-            input('description', 'Description courte', '', { max: 120 }),
-            input('style', 'Style (Primary/Secondary/Success/Danger)', 'Primary', { max: 20 }),
-          ]);
-          if (!values) return;
-          const emoji = values.emoji.trim() ? safeComponentEmoji(values.emoji, guild, null) : '🎫';
-          if (!emoji) {
-            return notice(
-              values.__interaction,
-              'Emoji invalide ou introuvable sur ce serveur : utilise un emoji Unicode ou un emoji du serveur `<:nom:id>` présent ici.',
-            );
-          }
-          const type = createDefaultType(values.id, {
-            emoji,
-            label: values.label || 'Nouveau ticket',
-            description: values.description || '',
-            style: parseStyle(values.style),
-          });
-          if (cfg.types.some((t) => t.id === type.id)) {
-            return notice(values.__interaction, 'Cet identifiant existe déjà.');
-          }
-          cfg.types.push(type);
-          selectedTypeId = type.id;
-          view = 'type';
-          return persist();
-        }
-
-        if (id === 'tk2_cfg_type_ping' || id === 'tk2_cfg_type_ask' || id === 'tk2_cfg_type_openmode') {
-          const type = cfg.types.find((t) => t.id === selectedTypeId);
-          if (!type) return;
-          if (id === 'tk2_cfg_type_ping') type.ping = !type.ping;
-          if (id === 'tk2_cfg_type_ask') type.askReason = !type.askReason;
-          if (id === 'tk2_cfg_type_openmode') type.openMode = type.openMode === 'embed' ? 'text' : 'embed';
-          return persist();
-        }
-
-        // Modales
-        if (id.startsWith('tk2_cfg_modal:')) {
-          const key = id.split(':')[1];
-
-          if (key === 'panel_text') {
-            const v = await askModal(i, id, 'Texte du panneau', [
-              input('text', 'Texte affiché', cfg.panelText, { style: TextInputStyle.Paragraph, max: 1800 }),
-            ]);
-            if (!v) return;
-            cfg.panelText = v.text;
-            return persist();
-          }
-
-          if (key === 'panel_main' || key === 'type_embed') {
-            const target = key === 'panel_main' ? cfg.panelEmbed : cfg.types.find((t) => t.id === selectedTypeId)?.openEmbed;
-            if (!target) return;
-            const v = await askModal(i, id, 'Embed — principal', [
-              input('title', 'Titre', target.title, { max: 256 }),
-              input('description', 'Description', target.description, { style: TextInputStyle.Paragraph, max: 4000 }),
-              input('color', 'Couleur (#HEX ou nom)', target.color, { max: 40 }),
-              input('footer', 'Pied de page', target.footer, { max: 200 }),
-              input('image', 'URL de l’image', target.image, { required: false, max: 400 }),
-            ]);
-            if (!v) return;
-            target.title = v.title;
-            target.description = v.description;
-            target.color = v.color || 'info';
-            target.footer = v.footer;
-            target.image = v.image;
-            return persist();
-          }
-
-          if (key === 'panel_extra' || key === 'type_extra') {
-            const target = key === 'panel_extra' ? cfg.panelEmbed : cfg.types.find((t) => t.id === selectedTypeId)?.openEmbed;
-            if (!target) return;
-            const v = await askModal(i, id, 'Embed — avancé', [
-              input('thumbnail', 'URL miniature', target.thumbnail, { required: false, max: 400 }),
-              input('authorName', 'Nom auteur', target.authorName, { required: false, max: 200 }),
-              input('authorIcon', 'URL icône auteur', target.authorIcon, { required: false, max: 400 }),
-              input('fields', 'Champs : Nom::Valeur::true (1/ligne)', serializeFields(target.fields), {
-                style: TextInputStyle.Paragraph, required: false, max: 4000,
-              }),
-            ]);
-            if (!v) return;
-            target.thumbnail = v.thumbnail;
-            target.authorName = v.authorName;
-            target.authorIcon = v.authorIcon;
-            target.fields = parseFieldsInput(v.fields);
-            return persist();
-          }
-
-          if (key === 'type_main') {
-            const type = cfg.types.find((t) => t.id === selectedTypeId);
-            if (!type) return;
-            const v = await askModal(i, id, 'Modifier le type', [
-              input('label', 'Nom affiché', type.label, { max: 80 }),
-              input('emoji', 'Emoji', type.emoji, { max: 64, placeholder: '🎫 ou <:nom:id>' }),
-              input('description', 'Description', type.description, { max: 120 }),
-              input('style', 'Style (Primary/Secondary/Success/Danger)', type.style, { max: 20 }),
-            ]);
-            if (!v) return;
-            const emoji = v.emoji.trim() ? safeComponentEmoji(v.emoji, guild, null) : type.emoji;
-            if (!emoji) {
-              return notice(
-                v.__interaction,
-                'Emoji invalide ou introuvable sur ce serveur : utilise un emoji Unicode ou un emoji du serveur `<:nom:id>` présent ici.',
-              );
-            }
-            type.label = v.label || type.label;
-            type.emoji = emoji;
-            type.description = v.description;
-            type.style = parseStyle(v.style, type.style);
-            return persist();
-          }
-
-          if (key === 'type_text') {
-            const type = cfg.types.find((t) => t.id === selectedTypeId);
-            if (!type) return;
-            const v = await askModal(i, id, 'Texte d’ouverture', [
-              input('text', 'Texte ({user} {type} {number} …)', type.openText, {
-                style: TextInputStyle.Paragraph, max: 1800,
-              }),
-            ]);
-            if (!v) return;
-            type.openText = v.text;
-            return persist();
-          }
-
-          if (key === 'msg_ping') {
-            const v = await askModal(i, id, 'Ping d’ouverture', [
-              input('text', 'Texte supplémentaire', cfg.messages.openingPing, { max: 300 }),
-            ]);
-            if (!v) return;
-            cfg.messages.openingPing = v.text;
-            return persist();
-          }
-
-          if (key === 'msg_dm') {
-            const v = await askModal(i, id, 'DM de fermeture', [
-              input('text', 'Message', cfg.messages.closeDm, { style: TextInputStyle.Paragraph, max: 1800 }),
-            ]);
-            if (!v) return;
-            cfg.messages.closeDm = v.text;
-            return persist();
-          }
-
-          if (key === 'msg_feedback') {
-            const v = await askModal(i, id, 'Feedback', [
-              input('prompt', 'Question', cfg.messages.feedbackPrompt, { max: 120 }),
-              input('thanks', 'Remerciement', cfg.messages.feedbackThanks, { max: 300 }),
-            ]);
-            if (!v) return;
-            cfg.messages.feedbackPrompt = v.prompt;
-            cfg.messages.feedbackThanks = v.thanks;
-            return persist();
-          }
-
-          if (key === 'msg_reason') {
-            const v = await askModal(i, id, 'Motif par défaut', [
-              input('text', 'Motif', cfg.closeReasonDefault, { max: 200 }),
-            ]);
-            if (!v) return;
-            cfg.closeReasonDefault = v.text;
-            return persist();
-          }
-
-          if (key === 'beh_max') {
-            const v = await askModal(i, id, 'Limite de tickets', [
-              input('value', 'Nombre (1-25)', String(cfg.maxTicketsPerUser), { max: 5 }),
-            ]);
-            if (!v) return;
-            const n = Number(v.value);
-            if (!Number.isInteger(n) || n < 1 || n > 25) return notice(v.__interaction, 'Nombre invalide (1-25).');
-            cfg.maxTicketsPerUser = n;
-            return persist();
-          }
-
-          if (key === 'beh_delay') {
-            const v = await askModal(i, id, 'Délai de suppression', [
-              input('value', 'Secondes (0-60)', String(cfg.deleteDelaySeconds), { max: 5 }),
-            ]);
-            if (!v) return;
-            const n = Number(v.value);
-            if (!Number.isInteger(n) || n < 0 || n > 60) return notice(v.__interaction, 'Délai invalide (0-60).');
-            cfg.deleteDelaySeconds = n;
-            return persist();
-          }
-
-          if (key === 'beh_auto') {
-            const v = await askModal(i, id, 'Auto-fermeture', [
-              input('value', 'Heures (0 = désactivé)', String(cfg.autoCloseHours), { max: 6 }),
-            ]);
-            if (!v) return;
-            const n = Number(v.value);
-            if (!Number.isInteger(n) || n < 0 || n > 720) return notice(v.__interaction, 'Valeur invalide (0-720).');
-            cfg.autoCloseHours = n;
-            return persist();
-          }
-        }
-
-        // Selects
-        if (id === 'tk2_cfg_sel_type') {
-          selectedTypeId = i.values[0];
-          view = 'type';
-          return render();
-        }
-
-        if (id === 'tk2_cfg_sel_del_type') {
-          const value = i.values[0];
-          cfg.types = cfg.types.filter((t) => t.id !== value);
-          selectedTypeId = cfg.types[0]?.id || null;
-          return persist();
-        }
-
-        const channelTargets = {
-          tk2_cfg_sel_panel: (channelId, channel) => {
-            cfg.panelChannelId = channelId;
-            awaitingPanelChannel = false;
-            return sendPanel(channel);
-          },
-          tk2_cfg_sel_cat: (channelId) => { cfg.categoryId = channelId; },
-          tk2_cfg_sel_closedcat: (channelId) => { cfg.closedCategoryId = channelId; },
-          tk2_cfg_sel_logs: (channelId) => { cfg.logs.channelId = channelId; },
-          tk2_cfg_sel_transcript: (channelId) => { cfg.logs.transcriptChannelId = channelId; },
-          tk2_cfg_sel_type_cat: (channelId) => {
-            const type = cfg.types.find((t) => t.id === selectedTypeId);
-            if (type) type.categoryId = channelId;
-          },
-        };
-        if (channelTargets[id]) {
-          const channelId = i.values[0];
-          const channel = await guild.channels.fetch(channelId).catch(() => null);
-          if (!channel) return notice(i, 'Salon introuvable.');
-          const result = await channelTargets[id](channelId, channel);
-          if (result?.ok === false) return notice(i, `⚠️ ${result.error}`);
-          return persist();
-        }
-
-        if (id === 'tk2_cfg_sel_staff' || id === 'tk2_cfg_sel_type_staff') {
-          const roleIds = i.values.filter((value) => /^\d{15,20}$/.test(value));
-          if (id === 'tk2_cfg_sel_staff') cfg.staffRoleIds = roleIds;
-          else {
-            const type = cfg.types.find((t) => t.id === selectedTypeId);
-            if (type) type.staffRoleIds = roleIds;
-          }
-          return persist();
-        }
-      } catch (error) {
-        if (error.code === 40060 || error.code === 10062) return;
-        logger.error('[ticketconfig] erreur:', error);
-        await notice(i, 'Une erreur est survenue. Réessaie.');
-      }
-    });
-
-    collector.on('end', () => {
-      InteractionHelper.deleteDashboardMessage?.(interaction);
-    });
+    const session = await getSession(interaction, client);
+    await render(session, interaction);
   },
 };

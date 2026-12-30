@@ -15,6 +15,7 @@ import { loadCommands, registerCommands as registerSlashCommands } from './handl
 import { addBotOwnerIds, getApplicationOwnerIds, getBotOwnerIds } from './utils/ownerIds.js';
 import { buildBotInviteUrl } from './utils/inviteUrl.js';
 import { getPrefixDiagnostics } from './utils/commandDiagnostics.js';
+import { getDashboardDiagnostics } from './commands/Ticket/modules/ticketconfig_dashboard.js';
 
 const presenceDiagWarned = new Map();
 const PRESENCE_DIAG_INTERVAL_MS = 30 * 60 * 1000;
@@ -228,7 +229,8 @@ GatewayIntentBits.GuildBans,
           degraded: dbStatus.isDegraded,
           type: dbStatus.connectionType
         },
-        lastPrefixEvents: getPrefixDiagnostics()
+        lastPrefixEvents: getPrefixDiagnostics(),
+        ticketconfig: getDashboardDiagnostics()
       };
       res.status(200).json(status);
     });

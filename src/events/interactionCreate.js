@@ -533,9 +533,11 @@ export default {
       try {
         InteractionHelper.patchInteractionResponses(interaction);
 
-        // Le dashboard /ticketconfig gère ses composants via son collector local.
+        // Le dashboard /ticketconfig est piloté par un routeur global (sans
+        // collector local) : chaque bouton, menu et modale est toujours accusé.
         if (typeof interaction.customId === 'string' && interaction.customId.startsWith('tk2_cfg_')) {
-          return;
+          const { handleComponent } = await import('../commands/Ticket/modules/ticketconfig_dashboard.js');
+          return await handleComponent(interaction, client);
         }
 
         if (interaction.isChatInputCommand()) {
