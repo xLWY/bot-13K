@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { safeEmoji } from '../../src/utils/safeEmoji.js';
 
 test('safeEmoji accepts real unicode emoji and custom emoji', () => {
-  for (const emoji of ['🎫', '✅', '🔒', '🗑️', '↩️', '⭐', '👍', '👎', '😐', '😡', '🙋', '🇫🇷', '1️⃣', '👨‍👩‍👧‍👦', '<:support:123456789012345678>', '<a:support:123456789012345678>']) {
+  for (const emoji of ['🎫', '✅', '🔒', '🗑️', '↩️', '⭐', '👍', '👎', '😐', '😡', '🙋', '🇫🇷', '1️⃣', '👨‍👩‍👧‍👦', '<:support:123456789012345678>', '<a:support:123456789012345678>', '<:super_long_emoji_name_here_123:123456789012345678>']) {
     assert.equal(safeEmoji(emoji), emoji);
   }
 });

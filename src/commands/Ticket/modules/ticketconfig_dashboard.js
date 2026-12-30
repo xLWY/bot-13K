@@ -32,6 +32,11 @@ import { safeEmoji } from '../../../utils/safeEmoji.js';
 const SESSION_MS = 300_000;
 const STYLES = ['Primary', 'Secondary', 'Success', 'Danger'];
 
+function parseStyle(value, fallback = 'Primary') {
+  const text = String(value ?? '').trim().toLowerCase();
+  return STYLES.find((style) => style.toLowerCase() === text) || fallback;
+}
+
 function cut(value, max = 1024) {
   const text = String(value ?? '').trim();
   if (!text) return '`Vide`';
@@ -442,6 +447,7 @@ async function askModal(i, customId, title, inputs) {
   for (const cfg of inputs) {
     values[cfg.id] = submitted.fields.getTextInputValue(cfg.id) ?? '';
   }
+  values.__interaction = submitted;
   return values;
 }
 
@@ -617,17 +623,19 @@ export default {
         if (id === 'tk2_cfg_type_add') {
           const values = await askModal(i, 'tk2_cfg_modal_type_add', 'Ajouter un type', [
             input('id', 'Identifiant (lettres/chiffres)', 'nouveau', { max: 32 }),
-            input('emoji', 'Emoji', '🎫', { max: 32 }),
+            input('emoji', 'Emoji', '🎫', { max: 64, placeholder: '🎫 ou <:nom:id>' }),
             input('label', 'Nom affiché', 'Nouveau ticket', { max: 80 }),
             input('description', 'Description courte', '', { max: 120 }),
             input('style', 'Style (Primary/Secondary/Success/Danger)', 'Primary', { max: 20 }),
           ]);
           if (!values) return;
+          const emoji = values.emoji.trim() ? safeEmoji(values.emoji, null) : '🎫';
+          if (!emoji) return notice(values.__interaction, 'Emoji invalide : utilise un emoji Unicode ou un emoji du serveur `<:nom:id>` complet.');
           const type = createDefaultType(values.id, {
-            emoji: values.emoji || '🎫',
+            emoji,
             label: values.label || 'Nouveau ticket',
             description: values.description || '',
-            style: STYLES.includes(values.style) ? values.style : 'Primary',
+            style: parseStyle(values.style),
           });
           if (cfg.types.some((t) => t.id === type.id)) {
             return notice(i, 'Cet identifiant existe déjà.');
@@ -703,15 +711,17 @@ export default {
             if (!type) return;
             const v = await askModal(i, id, 'Modifier le type', [
               input('label', 'Nom affiché', type.label, { max: 80 }),
-              input('emoji', 'Emoji', type.emoji, { max: 32 }),
+              input('emoji', 'Emoji', type.emoji, { max: 64, placeholder: '🎫 ou <:nom:id>' }),
               input('description', 'Description', type.description, { max: 120 }),
               input('style', 'Style (Primary/Secondary/Success/Danger)', type.style, { max: 20 }),
             ]);
             if (!v) return;
+            const emoji = v.emoji.trim() ? safeEmoji(v.emoji, null) : type.emoji;
+            if (!emoji) return notice(v.__interaction, 'Emoji invalide : utilise un emoji Unicode ou un emoji du serveur `<:nom:id>` complet.');
             type.label = v.label || type.label;
-            type.emoji = v.emoji || type.emoji;
+            type.emoji = emoji;
             type.description = v.description;
-            type.style = STYLES.includes(v.style) ? v.style : type.style;
+            type.style = parseStyle(v.style, type.style);
             return persist();
           }
 
