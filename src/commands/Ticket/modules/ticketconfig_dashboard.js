@@ -27,7 +27,7 @@ import { InteractionHelper } from '../../../utils/interactionHelper.js';
 import { logger } from '../../../utils/logger.js';
 import { getColor } from '../../../config/bot.js';
 import { brandFooter } from '../../../ui/kit.js';
-import { safeEmoji } from '../../../utils/safeEmoji.js';
+import { safeComponentEmoji } from '../../../utils/safeEmoji.js';
 
 const SESSION_MS = 300_000;
 const STYLES = ['Primary', 'Secondary', 'Success', 'Danger'];
@@ -47,9 +47,9 @@ function yes(value) {
   return value ? '✅' : '❌';
 }
 
-function btn(customId, label, style = ButtonStyle.Secondary, emoji = null) {
+function makeButton(customId, label, style = ButtonStyle.Secondary, emoji = null, guild = null) {
   const b = new ButtonBuilder().setCustomId(customId).setLabel(cut(label, 80)).setStyle(style);
-  const e = safeEmoji(emoji, null);
+  const e = safeComponentEmoji(emoji, guild, null);
   if (e) b.setEmoji(e);
   return b;
 }
@@ -69,11 +69,15 @@ function embed(title, description, fields, extra = {}) {
   return builder;
 }
 
-function navRows(current) {
-  const back = current === 'home' ? null : btn('tk2_cfg_home', 'Accueil', ButtonStyle.Danger, '⬅️');
-  const rows = [];
-  if (back) rows.push(row(back));
-  return rows;
+function makeNavRows(current, guild = null) {
+  if (current === 'home') return [];
+  const back = current === 'type'
+    ? makeButton('tk2_cfg_v:types', 'Retour aux types', ButtonStyle.Danger, '⬅️', guild)
+    : makeButton('tk2_cfg_home', 'Accueil', ButtonStyle.Danger, '⬅️', guild);
+  const home = current === 'type'
+    ? makeButton('tk2_cfg_home', 'Accueil', ButtonStyle.Secondary, '🏠', guild)
+    : null;
+  return [row(...(home ? [back, home] : [back]))];
 }
 
 function channelSelect(id, placeholder) {
@@ -87,7 +91,7 @@ function roleSelect(id, placeholder) {
   return new RoleSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder);
 }
 
-function typeSelect(cfg, id, placeholder) {
+function typeSelect(cfg, id, placeholder, guild = null) {
   return new StringSelectMenuBuilder()
     .setCustomId(id)
     .setPlaceholder(placeholder)
@@ -97,14 +101,19 @@ function typeSelect(cfg, id, placeholder) {
           .setLabel(cut(type.label, 80))
           .setDescription(cut(type.description || type.id, 100))
           .setValue(type.id)
-          .setEmoji(safeEmoji(type.emoji, '🎫') || '🎫'),
+          .setEmoji(safeComponentEmoji(type.emoji, guild, '🎫')),
       ),
     );
 }
 
 // ─── Vues ─────────────────────────────────────────────────────────────────────
 
-function buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel) {
+export function buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel) {
+  // Chaque vue utilise au maximum 5 ActionRows (limite stricte de Discord).
+  const btn = (customId, label, style = ButtonStyle.Secondary, emoji = null) =>
+    makeButton(customId, label, style, emoji, guild);
+  const navRows = (current) => makeNavRows(current, guild);
+
   if (view === 'panel') {
     const e = cfg.panelEmbed;
     return {
@@ -164,7 +173,7 @@ function buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel) {
           ...(cfg.types.length
             ? [
                 row(
-                  typeSelect(cfg, 'tk2_cfg_sel_type', 'Modifier un type…'),
+                  typeSelect(cfg, 'tk2_cfg_sel_type', 'Modifier un type…', guild),
                 ),
                 row(
                   new StringSelectMenuBuilder()
@@ -212,8 +221,6 @@ function buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel) {
         row(
           btn('tk2_cfg_modal:type_main', 'Libellé / emoji / style', ButtonStyle.Primary, '🏷️'),
           btn('tk2_cfg_type_ask', 'Demander un motif', type.askReason ? ButtonStyle.Success : ButtonStyle.Secondary, '❓'),
-        ),
-        row(
           btn('tk2_cfg_type_openmode', type.openMode === 'embed' ? 'Passer en texte' : 'Passer en embed', ButtonStyle.Primary, '🔁'),
           btn('tk2_cfg_type_ping', 'Mentions', type.ping ? ButtonStyle.Success : ButtonStyle.Secondary, '📣'),
         ),
@@ -228,7 +235,6 @@ function buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel) {
         row(
           roleSelect('tk2_cfg_sel_type_staff', 'Rôles staff pour ce type (optionnel)'),
         ),
-        row(btn('tk2_cfg_v:types', 'Retour aux types', ButtonStyle.Danger, '⬅️')),
         ...navRows('type'),
       ],
     };
@@ -464,16 +470,52 @@ export default {
     let view = 'home';
     let selectedTypeId = cfg.types[0]?.id || null;
     let awaitingPanelChannel = false;
+    let lastInteraction = interaction;
 
     const replyMessage = await interaction.fetchReply().catch(() => null);
     const replyMessageId = replyMessage?.id;
 
+    function formatPanelError(error) {
+      if (error?.code === 50035) {
+        return 'Discord refuse un composant du panneau (emoji du serveur introuvable ou libellé invalide). Utilise un emoji présent sur ce serveur ou un emoji Unicode.';
+      }
+      return 'Impossible d’envoyer le panneau dans ce salon (vérifie mes permissions d’écriture).';
+    }
+
+    async function notice(i, message) {
+      const target = i || lastInteraction;
+      const options = {
+        content: message,
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] },
+      };
+      try {
+        if (target?.followUp) {
+          await target.followUp(options);
+          return;
+        }
+      } catch (error) {
+        logger.debug('[ticketconfig] followUp impossible:', error.message);
+      }
+      await InteractionHelper.safeReply(target, options).catch(() => {});
+    }
+
     async function render() {
       const payload = buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel);
-      await InteractionHelper.safeEditReply(interaction, {
+      if (payload.components.length > 5) {
+        logger.error(`[ticketconfig] vue "${view}" dépasse la limite Discord de 5 rangées (${payload.components.length})`);
+      }
+      const ok = await InteractionHelper.safeEditReply(interaction, {
         ...payload,
         allowedMentions: { parse: [] },
-      }).catch(() => {});
+      });
+      if (!ok) {
+        logger.error(`[ticketconfig] rendu de la vue "${view}" refusé par Discord`);
+        await notice(
+          lastInteraction,
+          '⚠️ Discord a refusé l’affichage de cette vue. Vérifie que les emojis du serveur existent bien sur ce serveur, puis réessaie.',
+        );
+      }
     }
 
     async function persist() {
@@ -481,28 +523,30 @@ export default {
       await render();
     }
 
-    async function notice(i, message) {
-      await InteractionHelper.safeReply(i, {
-        content: message,
-        flags: MessageFlags.Ephemeral,
-        allowedMentions: { parse: [] },
-      }).catch(() => {});
-    }
-
     async function sendPanel(channel) {
-      const payload = buildPanelPayload({ ...cfg, __guildName: guild.name });
+      const payload = buildPanelPayload({ ...cfg, __guildName: guild.name }, guild);
       let message = null;
       if (cfg.panelMessageId) {
         message = await channel.messages.fetch(cfg.panelMessageId).catch(() => null);
       }
       if (message) {
-        await message.edit(payload).catch(() => { message = null; });
+        const editResult = await message.edit(payload).catch((error) => error);
+        if (editResult instanceof Error) {
+          logger.warn('[ticketconfig] édition du panneau impossible, nouvel envoi:', editResult.message);
+          message = null;
+        }
       }
-      if (!message) message = await channel.send(payload).catch(() => null);
-      if (!message) return false;
+      if (!message) {
+        const sendResult = await channel.send(payload).catch((error) => error);
+        if (sendResult instanceof Error) {
+          logger.error('[ticketconfig] envoi du panneau impossible:', sendResult);
+          return { ok: false, error: formatPanelError(sendResult) };
+        }
+        message = sendResult;
+      }
       cfg.panelChannelId = channel.id;
       cfg.panelMessageId = message.id;
-      return true;
+      return { ok: true };
     }
 
     InteractionHelper.armDashboardSession(interaction);
@@ -517,6 +561,7 @@ export default {
 
     collector.on('collect', async (i) => {
       InteractionHelper.armDashboardSession(interaction);
+      lastInteraction = i;
       try {
         const id = i.customId;
 
@@ -552,7 +597,7 @@ export default {
 
         // Aperçu
         if (id === 'tk2_cfg_preview') {
-          const payload = buildPanelPayload({ ...cfg, __guildName: guild.name });
+          const payload = buildPanelPayload({ ...cfg, __guildName: guild.name }, guild);
           await i.followUp({
             ...payload,
             content: `👁️ **Aperçu du panneau** (${cfg.panelMode})\n${payload.content || ''}`.slice(0, 2000),
@@ -569,7 +614,7 @@ export default {
           ]);
           if (!values) return;
           if (values.confirm.trim().toUpperCase() !== 'RESET') {
-            return notice(i, 'Réinitialisation annulée.');
+            return notice(values.__interaction, 'Réinitialisation annulée.');
           }
           cfg = await resetV2Config(client, guildId);
           view = 'home';
@@ -629,8 +674,13 @@ export default {
             input('style', 'Style (Primary/Secondary/Success/Danger)', 'Primary', { max: 20 }),
           ]);
           if (!values) return;
-          const emoji = values.emoji.trim() ? safeEmoji(values.emoji, null) : '🎫';
-          if (!emoji) return notice(values.__interaction, 'Emoji invalide : utilise un emoji Unicode ou un emoji du serveur `<:nom:id>` complet.');
+          const emoji = values.emoji.trim() ? safeComponentEmoji(values.emoji, guild, null) : '🎫';
+          if (!emoji) {
+            return notice(
+              values.__interaction,
+              'Emoji invalide ou introuvable sur ce serveur : utilise un emoji Unicode ou un emoji du serveur `<:nom:id>` présent ici.',
+            );
+          }
           const type = createDefaultType(values.id, {
             emoji,
             label: values.label || 'Nouveau ticket',
@@ -638,7 +688,7 @@ export default {
             style: parseStyle(values.style),
           });
           if (cfg.types.some((t) => t.id === type.id)) {
-            return notice(i, 'Cet identifiant existe déjà.');
+            return notice(values.__interaction, 'Cet identifiant existe déjà.');
           }
           cfg.types.push(type);
           selectedTypeId = type.id;
@@ -716,8 +766,13 @@ export default {
               input('style', 'Style (Primary/Secondary/Success/Danger)', type.style, { max: 20 }),
             ]);
             if (!v) return;
-            const emoji = v.emoji.trim() ? safeEmoji(v.emoji, null) : type.emoji;
-            if (!emoji) return notice(v.__interaction, 'Emoji invalide : utilise un emoji Unicode ou un emoji du serveur `<:nom:id>` complet.');
+            const emoji = v.emoji.trim() ? safeComponentEmoji(v.emoji, guild, null) : type.emoji;
+            if (!emoji) {
+              return notice(
+                v.__interaction,
+                'Emoji invalide ou introuvable sur ce serveur : utilise un emoji Unicode ou un emoji du serveur `<:nom:id>` présent ici.',
+              );
+            }
             type.label = v.label || type.label;
             type.emoji = emoji;
             type.description = v.description;
@@ -782,7 +837,7 @@ export default {
             ]);
             if (!v) return;
             const n = Number(v.value);
-            if (!Number.isInteger(n) || n < 1 || n > 25) return notice(i, 'Nombre invalide (1-25).');
+            if (!Number.isInteger(n) || n < 1 || n > 25) return notice(v.__interaction, 'Nombre invalide (1-25).');
             cfg.maxTicketsPerUser = n;
             return persist();
           }
@@ -793,7 +848,7 @@ export default {
             ]);
             if (!v) return;
             const n = Number(v.value);
-            if (!Number.isInteger(n) || n < 0 || n > 60) return notice(i, 'Délai invalide (0-60).');
+            if (!Number.isInteger(n) || n < 0 || n > 60) return notice(v.__interaction, 'Délai invalide (0-60).');
             cfg.deleteDelaySeconds = n;
             return persist();
           }
@@ -804,7 +859,7 @@ export default {
             ]);
             if (!v) return;
             const n = Number(v.value);
-            if (!Number.isInteger(n) || n < 0 || n > 720) return notice(i, 'Valeur invalide (0-720).');
+            if (!Number.isInteger(n) || n < 0 || n > 720) return notice(v.__interaction, 'Valeur invalide (0-720).');
             cfg.autoCloseHours = n;
             return persist();
           }
@@ -843,7 +898,8 @@ export default {
           const channelId = i.values[0];
           const channel = await guild.channels.fetch(channelId).catch(() => null);
           if (!channel) return notice(i, 'Salon introuvable.');
-          await channelTargets[id](channelId, channel);
+          const result = await channelTargets[id](channelId, channel);
+          if (result?.ok === false) return notice(i, `⚠️ ${result.error}`);
           return persist();
         }
 

@@ -25,7 +25,7 @@ import {
 } from '../utils/database.js';
 import { createEmbed } from '../utils/embeds.js';
 
-import { safeEmoji } from '../utils/safeEmoji.js';
+import { safeEmoji, safeComponentEmoji } from '../utils/safeEmoji.js';
 
 import { logger } from '../utils/logger.js';
 import { getColor } from '../config/bot.js';
@@ -61,7 +61,7 @@ function slugify(value, fallback = 'ticket') {
   return slug || fallback;
 }
 
-export function buildTypeButtons(types = []) {
+export function buildTypeButtons(types = [], guild = null) {
   const rows = [];
   const list = Array.isArray(types) ? types.slice(0, 25) : [];
 
@@ -74,7 +74,7 @@ export function buildTypeButtons(types = []) {
             .setCustomId(`tk2_open:${type.id}`)
             .setLabel(String(type.label).slice(0, 80))
             .setStyle(ButtonStyle[type.style] || ButtonStyle.Primary)
-            .setEmoji(safeEmoji(type.emoji, '🎫')),
+            .setEmoji(safeComponentEmoji(type.emoji, guild, '🎫')),
         ),
       ),
     );
@@ -95,7 +95,7 @@ export function buildTypeButtons(types = []) {
 }
 
 /** Construit le payload du panneau (texte ou embed, selon la config). */
-export function buildPanelPayload(config) {
+export function buildPanelPayload(config, guild = null) {
   const vars = {
     guild: config.__guildName || '',
     count: String(config.types?.length || 0),
@@ -103,7 +103,7 @@ export function buildPanelPayload(config) {
   const payload = {
     content: config.panelMode === 'text' ? formatTemplate(config.panelText, vars) : undefined,
     embeds: config.panelMode === 'embed' ? [buildEmbedFromConfig(config.panelEmbed, vars)] : [],
-    components: buildTypeButtons(config.types),
+    components: buildTypeButtons(config.types, guild),
     allowedMentions: { parse: [] },
   };
   if (!payload.content) delete payload.content;

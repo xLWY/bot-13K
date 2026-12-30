@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createDefaultType,
   createDefaultV2Config,
   normalizeV2Config,
   formatTemplate,
@@ -10,6 +11,7 @@ import {
 } from '../../src/services/ticketConfigV2.js';
 import { buildTypeButtons, buildPanelPayload } from '../../src/services/ticketV2.js';
 import ticketconfig from '../../src/commands/Ticket/ticketconfig.js';
+import { buildView } from '../../src/commands/Ticket/modules/ticketconfig_dashboard.js';
 
 test('/ticketconfig n’est pas soumis à la limite anti-abus (slash et préfixe)', () => {
   assert.equal(ticketconfig.data.name, 'ticketconfig');
@@ -120,4 +122,43 @@ test('buildPanelPayload adapte le contenu au mode du panneau', () => {
   const textPayload = buildPanelPayload(cfg);
   assert.equal(textPayload.embeds.length, 0);
   assert.equal(textPayload.content, 'Clique ici : 1');
+});
+
+test('buildTypeButtons ne garde que les emojis serveur présents sur le serveur', () => {
+  const guild = {
+    emojis: {
+      cache: new Map([['123456789012345678', { id: '123456789012345678', name: 'support', animated: false }]]),
+    },
+  };
+  const types = [
+    { id: 'a', label: 'A', style: 'Primary', emoji: '<:support:123456789012345678>' },
+    { id: 'b', label: 'B', style: 'Primary', emoji: '<:absent:111111111111111111>' },
+  ];
+  const components = buildTypeButtons(types, guild)[0].toJSON().components;
+  assert.equal(components[0].emoji.id, '123456789012345678');
+  assert.equal(components[0].emoji.name, 'support');
+  assert.equal(components[1].emoji.name, '🎫');
+  assert.equal(components[1].emoji.id, undefined);
+});
+
+test('chaque vue du dashboard /ticketconfig respecte la limite Discord de 5 rangées', () => {
+  const cfg = createDefaultV2Config();
+  cfg.types.push(createDefaultType('bug', { emoji: '<:absent:111111111111111111>', label: 'Bug' }));
+  const guild = { name: '13K', emojis: { cache: new Map() } };
+  const selectedTypeId = cfg.types[0].id;
+
+  for (const view of ['home', 'panel', 'types', 'type', 'place', 'messages', 'logs', 'behavior']) {
+    for (const awaitingPanelChannel of [false, true]) {
+      const payload = buildView(view, cfg, guild, selectedTypeId, awaitingPanelChannel);
+      assert.ok(payload.components.length <= 5, `vue "${view}" dépasse 5 rangées (${payload.components.length})`);
+      assert.ok(payload.embeds.length >= 1);
+      for (const actionRow of payload.components.map((r) => r.toJSON())) {
+        for (const component of actionRow.components) {
+          if (component.emoji?.id) {
+            assert.ok(guild.emojis.cache.has(component.emoji.id), `emoji inaccessible dans la vue "${view}"`);
+          }
+        }
+      }
+    }
+  }
 });

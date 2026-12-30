@@ -128,11 +128,9 @@ Dashboards: `modules/antispam_dashboard.js`, `giveaway_dashboard.js`, `jtc_dashb
 
 | Command | Description |
 | --- | --- |
-| `/ticket` | Ticket panel / configuration |
-| `/claim` | Claim a ticket |
-| `/close` | Close a ticket |
+| `/ticketconfig` | Single entry point: panel, buttons, messages, logs and all ticket settings |
 
-Dashboard: `modules/ticket_dashboard.js`. Ticket buttons and modals are handled in `src/handlers/ticketButtons.js` and `src/interactions/`.
+Dashboard: `modules/ticketconfig_dashboard.js`. Ticket buttons and modals are handled in `src/interactions/buttons/ticketV2.js`, `src/interactions/modals/ticketV2.js` and `src/interactions/selectMenus/ticketV2.js`.
 
 ## Utility
 

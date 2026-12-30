@@ -12,7 +12,6 @@ import { getAllReactionRoleMessages } from '../../services/reactionRoleService.j
 import { getAntiSpamConfig, getMissingAntiSpamPermissions } from '../../services/antiSpamService.js';
 import { brandFooter, formatNumber, guildIconUrl, progressBar } from '../../ui/kit.js';
 import greetDashboard from '../Welcome/modules/greet_dashboard.js';
-import ticketDashboard from '../Ticket/modules/ticket_dashboard.js';
 import levelingDashboard from './modules/leveling_dashboard.js';
 import giveawayDashboard from './modules/giveaway_dashboard.js';
 import shopDashboard from './modules/shop_dashboard.js';
@@ -191,7 +190,11 @@ export function openPanel(interaction, client, guildId) {
                     case 'panel_welcome':
                         return await greetDashboard.execute(btnInteraction, {}, client, onBack);
                     case 'panel_ticket':
-                        return await ticketDashboard.execute(btnInteraction, guildConfig, client, onBack);
+                        return await InteractionHelper.safeReply(btnInteraction, {
+                            content: '🎫 Utilise `/ticketconfig` pour gérer le panneau, les boutons et tous les réglages des tickets.',
+                            flags: MessageFlags.Ephemeral,
+                            allowedMentions: NO_MENTIONS,
+                        });
                     case 'panel_leveling':
                         return await levelingDashboard.execute(btnInteraction, guildConfig, client, onBack);
                     case 'panel_antispam':

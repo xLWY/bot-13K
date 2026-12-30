@@ -4,8 +4,9 @@ Le nouveau système est **entièrement configurable depuis Discord** avec la com
 `/ticketconfig` (permission **Gérer le serveur**). Aucun fichier à modifier, aucun redéploiement
 nécessaire pour changer un réglage.
 
-> L'ancien système (`/ticket setup`, `/ticket dashboard`) reste présent mais n'est plus utilisé
-> par le v2. Tu peux l'ignorer : les anciens panneaux ne sont pas compatibles avec le nouveau.
+> Il n'existe qu'**une seule commande** pour les tickets : `/ticketconfig` (ou `!ticketconfig`).
+> Les anciennes commandes `/ticket`, `/claim` et `/close` ont été retirées : tout se fait depuis le
+> dashboard et les boutons du panneau / des tickets.
 
 Version préfixée : `!ticketconfig` (selon le préfixe du serveur). Les fautes de frappe sont
 corrigées automatiquement : `!configticket`, `!tiketconfig`, `!TICKET_CONFIG` ouvrent aussi le
