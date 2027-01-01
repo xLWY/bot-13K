@@ -230,7 +230,15 @@ GatewayIntentBits.GuildBans,
           type: dbStatus.connectionType
         },
         lastPrefixEvents: getPrefixDiagnostics(),
-        ticketconfig: getDashboardDiagnostics()
+        ticketconfig: getDashboardDiagnostics(),
+        keepAlive: {
+          enabled: Boolean(process.env.RENDER_EXTERNAL_URL || process.env.KEEP_ALIVE_URL) && process.env.KEEP_ALIVE !== 'false',
+          intervalMs: Math.max(60_000, Number(process.env.KEEP_ALIVE_INTERVAL_MS || 10 * 60 * 1000)),
+        },
+        memory: {
+          rssMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
+          heapMB: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
+        },
       };
       res.status(200).json(status);
     });
